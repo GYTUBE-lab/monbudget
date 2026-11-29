@@ -698,10 +698,19 @@ function analyseCSV(text, accId) {
     const known = bankCat && state.categories.find(c => norm(c.name) === norm(bankCat));
     items.push({ date, label, type, amount, dup, category: g?.category || known?.name || TODO_CAT, subcategory: g?.subcategory || '', note: !g && bankCat && !known ? 'Catégorie banque : ' + bankCat : '' });
   }
+  /* Déjà saisie à la main (ou échéance cochée) : même compte, même montant, date proche (±4 j), libellé libre.
+     L'opération existante n'est pas modifiée ; la ligne de la banque est simplement ignorée. */
+  const usedMan = new Set(), DAY = 864e5;
+  for (const it of items) {
+    if (it.dup) continue;
+    const cands = state.transactions.filter(t => !usedMan.has(t.id) && !t.importId && !isPlanned(t) && t.account === accId && t.type === it.type && t.amount === it.amount && t.treatment !== 'settlement' && Math.abs(new Date(t.date) - new Date(it.date)) <= 4 * DAY)
+      .sort((a, b) => Math.abs(new Date(a.date) - new Date(it.date)) - Math.abs(new Date(b.date) - new Date(it.date)));
+    if (cands[0]) { usedMan.add(cands[0].id); it.manual = cands[0]; }
+  }
   /* Rapproche les lignes des échéances prévues (évite de les compter deux fois) */
   const used = new Set();
   for (const it of items) {
-    if (it.dup) continue;
+    if (it.dup || it.manual) continue;
     const m = it.date.slice(0, 7);
     const cands = [...dueList(m, accId), ...dueList(addMonths(m, -1), accId), ...dueList(addMonths(m, 1), accId)]
       .filter(d => !used.has(d.key) && (d.type === 'transfer'
@@ -713,7 +722,7 @@ function analyseCSV(text, accId) {
   /* Virements entre mes comptes : déjà saisis (à la main ou import de l'autre compte), ou reconnus par les mots du compte */
   const usedLegs = new Set();
   for (const it of items) {
-    if (it.dup || it.due) continue;
+    if (it.dup || it.manual || it.due) continue;
     const leg = findTransferLeg(accId, it.type, it.amount, it.date, usedLegs);
     const other = leg && state.transactions.find(x => x.transferId === leg.transferId && x.id !== leg.id);
     if (leg) { usedLegs.add(leg.id); it.leg = leg; it.category = SYSTEM.transfer; it.transferAcc = other?.account || ''; continue; }
@@ -722,7 +731,7 @@ function analyseCSV(text, accId) {
   }
   /* Repère le débit global de la carte différée (déjà compté via les achats) */
   if (isDeferredAcc(acc)) for (const it of items) {
-    if (it.type !== 'expense' || it.dup || it.due || it.transferAcc || it.leg) continue;
+    if (it.type !== 'expense' || it.dup || it.manual || it.due || it.transferAcc || it.leg) continue;
     const near = cardDues(it.date.slice(0, 7), accId).concat(cardDues(addMonths(it.date.slice(0, 7), -1), accId)).find(d => Math.abs(d.amount - it.amount) <= 1 && Math.abs(new Date(d.date) - new Date(it.date)) <= 8 * 864e5);
     if (near) { it.settlement = true; it.category = SYSTEM.settlement; it.note = 'Débit global de la carte (' + near.count + ' achats déjà saisis)'; }
   }
@@ -731,7 +740,7 @@ function analyseCSV(text, accId) {
 function commitImport(name, accId, items) {
   const batch = { id: uid(), name, account: accId, ids: [], restore: [], at: new Date().toISOString() };
   for (const it of items) {
-    if (it.dup) continue;
+    if (it.dup || it.manual) continue;
     if (it.due) {
       const d = it.due;
       if (d.tx) { batch.restore.push(JSON.parse(JSON.stringify(d.tx))); delete d.tx.status; d.tx.amount = it.amount; d.tx.date = it.date; d.tx.importId = batch.id; if (d.tx.payment === 'deferred') d.tx.dueDate = dueDateFor(accountById(d.tx.account), it.date); }
