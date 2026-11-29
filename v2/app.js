@@ -406,17 +406,26 @@ const isDone = (s, date) => state.transactions.some(t => sameOcc(s, t, date) && 
 const plannedFor = (s, date) => state.transactions.find(t => sameOcc(s, t, date) && isPlanned(t));
 const isSkipped = (s, date) => (s.skip || []).includes(date) || ((s.skip || []).includes(date.slice(0, 7)) && schedDays(s).length === 1 && !s.custom?.length);
 /* Liste de ce qui reste à passer dans le mois */
+/* Opération prévue saisie à la main qui double une échéance (même compte, même montant, ±3 jours) :
+   affichée une seule fois, sur la ligne de l'échéance. La saisie n'est pas modifiée tant qu'on ne la confirme pas. */
+function twinFor(s, o, taken) {
+  return state.transactions.find(t => isPlanned(t) && !t.recurringId && !taken.has(t.id) && t.amount === o.amount && Math.abs(new Date(t.date) - new Date(o.date)) <= 3 * 864e5 &&
+    (s.type === 'transfer'
+      ? t.treatment === 'transfer' && t.type === 'expense' && t.account === s.account && (!s.toAccount || state.transactions.some(x => x.transferId === t.transferId && x.id !== t.id && x.account === s.toAccount))
+      : t.type === s.type && t.account === s.account && t.treatment !== 'transfer'));
+}
 function dueList(month, acc = '') {
-  const out = [];
+  const out = [], taken = new Set();
   for (const s of state.schedules) {
     if (s.paused || (acc && s.account !== acc && s.toAccount !== acc)) continue;
     for (const o of occurrences(s, month)) {
       if (isSkipped(s, o.date) || isDone(s, o.date)) continue;
-      const p = plannedFor(s, o.date);
-      out.push({ key: 's:' + s.id + ':' + o.date, sched: s, tx: p, date: p?.date || o.date, amount: p?.amount || o.amount, type: s.type, label: schedLabel(s, o.date), account: s.account, toAccount: s.toAccount, category: s.type === 'transfer' ? SYSTEM.transfer : s.category });
+      let p = plannedFor(s, o.date), twin = false;
+      if (!p && (p = twinFor(s, o, taken))) { twin = true; taken.add(p.id); if (p.transferId) for (const x of state.transactions) if (x.transferId === p.transferId) taken.add(x.id); }
+      out.push({ key: 's:' + s.id + ':' + o.date, sched: s, tx: p, twin, occDate: o.date, date: p?.date || o.date, amount: p?.amount || o.amount, type: s.type, label: schedLabel(s, o.date), account: s.account, toAccount: s.toAccount, category: s.type === 'transfer' ? SYSTEM.transfer : s.category });
     }
   }
-  for (const t of state.transactions) if (isPlanned(t) && !t.recurringId && t.date.startsWith(month) && (!acc || t.account === acc))
+  for (const t of state.transactions) if (isPlanned(t) && !t.recurringId && !taken.has(t.id) && t.date.startsWith(month) && (!acc || t.account === acc))
     out.push({ key: 't:' + t.id, tx: t, date: t.date, amount: t.amount, type: t.type, label: t.label, account: t.account, category: t.category });
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -528,6 +537,7 @@ function createTransfer(from, to, date, amount, label) {
   return out;
 }
 function confirmDue(d, amount, date) {
+  if (d.tx && d.twin) { const legs = d.tx.transferId ? state.transactions.filter(x => x.transferId === d.tx.transferId) : [d.tx]; for (const x of legs) { delete x.status; x.amount = amount; if (date) x.date = date; x.recurringId = d.sched.id; x.recurringDate = d.occDate; if (x.payment === 'deferred') x.dueDate = dueDateFor(accountById(x.account), x.date); } return d.tx; }
   if (d.tx) { d.tx.status = undefined; delete d.tx.status; d.tx.amount = amount; if (date) { d.tx.date = date; if (d.tx.payment === 'deferred') d.tx.dueDate = dueDateFor(accountById(d.tx.account), date); } return d.tx; }
   const s = d.sched;
   if (s.type === 'transfer') { const ts = createTransfer(s.account, s.toAccount, date || d.date, amount, s.label); ts.forEach(t => { t.recurringId = s.id; t.recurringDate = d.date; }); return ts[0]; }
@@ -743,7 +753,8 @@ function commitImport(name, accId, items) {
     if (it.dup || it.manual) continue;
     if (it.due) {
       const d = it.due;
-      if (d.tx) { batch.restore.push(JSON.parse(JSON.stringify(d.tx))); delete d.tx.status; d.tx.amount = it.amount; d.tx.date = it.date; d.tx.importId = batch.id; if (d.tx.payment === 'deferred') d.tx.dueDate = dueDateFor(accountById(d.tx.account), it.date); }
+      if (d.tx && !d.twin) { batch.restore.push(JSON.parse(JSON.stringify(d.tx))); delete d.tx.status; d.tx.amount = it.amount; d.tx.date = it.date; d.tx.importId = batch.id; if (d.tx.payment === 'deferred') d.tx.dueDate = dueDateFor(accountById(d.tx.account), it.date); }
+      else if (d.twin) { const legs = d.tx.transferId ? state.transactions.filter(x => x.transferId === d.tx.transferId) : [d.tx]; legs.forEach(x => batch.restore.push(JSON.parse(JSON.stringify(x)))); confirmDue(d, it.amount, it.date); legs.forEach(x => { x.importId = batch.id; }); }
       else { const t = confirmDue(d, it.amount, it.date); const all = t.transferId ? state.transactions.filter(x => x.transferId === t.transferId) : [t]; all.forEach(x => { x.importId = batch.id; batch.ids.push(x.id); }); }
       continue;
     }
