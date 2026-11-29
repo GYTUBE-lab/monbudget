@@ -299,7 +299,10 @@ function homeBungalow(m, acc) {
 /* ---------- Opérations ---------- */
 function opsView() {
   const q = norm(ui.q);
-  let list = q ? state.transactions.filter(t => norm(t.label + ' ' + t.category + ' ' + (t.subcategory || '') + ' ' + (t.note || '') + ' ' + amountInput(t.amount)).includes(q) && (!ui.acc || t.account === ui.acc)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 300) : monthTx(ui.month, ui.acc);
+  // Que des chiffres (« 24 », « 24,9 ») : recherche par montant — 24 trouve 24,00 € à 24,99 €
+  const qa = (ui.q || '').trim().replace(/\s|€/g, '').replace('.', ','), byAmount = /^\d+(,\d{0,2})?$/.test(qa);
+  const amtHit = t => { const a = amountInput(t.amount); return qa.includes(',') ? a.startsWith(qa) : a.split(',')[0] === qa; };
+  let list = q ? state.transactions.filter(t => (byAmount ? amtHit(t) : norm(t.label + ' ' + t.category + ' ' + (t.subcategory || '') + ' ' + (t.note || '') + ' ' + amountInput(t.amount)).includes(q)) && (!ui.acc || t.account === ui.acc)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 300) : monthTx(ui.month, ui.acc);
   if (ui.ops === 'expense') list = list.filter(t => t.type === 'expense' && t.treatment !== 'transfer');
   if (ui.ops === 'income') list = list.filter(t => t.type === 'income' && t.treatment !== 'transfer');
   if (ui.ops === 'planned') list = list.filter(isPlanned);
@@ -309,9 +312,9 @@ function opsView() {
   const f = (k, l) => `<button class="pill s" data-act="ops-filter" data-f="${k}" aria-pressed="${ui.ops === k}">${l}</button>`;
   let h = `<div class="page-top"><div class="row"><h1>Opérations</h1><button class="x" data-act="print" aria-label="Imprimer ou enregistrer en PDF">${ic('print', 18)}</button><button class="x" data-act="export-csv" aria-label="Exporter en CSV">${ic('dl', 18)}</button></div>`;
   if (!q) h += `<div class="row">${monthNav()}${showAccounts() ? `<select data-change="acc" aria-label="Compte">${accOptions(ui.acc, true)}</select>` : ''}</div>`;
-  h += `<label class="row" style="border:1px solid var(--field);border-radius:12px;padding:0 12px;height:46px;color:var(--muted)">${ic('search', 18)}<span class="visually-hidden">Rechercher</span><input id="q" data-input="q" value="${esc(ui.q)}" placeholder="Rechercher (libellé, catégorie, montant…)" style="flex:1;border:0;outline:none;font-size:16px;background:transparent;min-width:0" autocomplete="off">${ui.q ? `<button class="link" data-act="clear-q">Effacer</button>` : ''}</label>`;
+  h += `<label class="row" style="border:1px solid var(--field);border-radius:12px;padding:0 12px;height:46px;color:var(--muted)">${ic('search', 18)}<span class="visually-hidden">Rechercher</span><input id="q" data-input="q" value="${esc(ui.q)}" placeholder="Rechercher : libellé, catégorie, ou un montant (ex. 24)" style="flex:1;border:0;outline:none;font-size:16px;background:transparent;min-width:0" autocomplete="off">${ui.q ? `<button class="link" data-act="clear-q">Effacer</button>` : ''}</label>`;
   h += `<div class="pills">${f('all', 'Toutes')}${f('expense', 'Dépenses')}${f('income', 'Revenus')}${f('planned', 'Prévues' + (nPlanned ? ' · ' + nPlanned : ''))}${nTodo || ui.ops === 'todo' ? f('todo', 'À classer · ' + nTodo) : ''}</div>${nTodo ? `<button class="btn ghost full" data-act="triage" style="margin-top:8px">${cico(TODO_CAT, true)} Classer ${todoTx().length > 1 ? 'les ' + todoTx().length + ' opérations' : 'l’opération'} à catégoriser</button>` : ''}</div><main>`;
-  if (q) h += `<p class="small" style="margin:0">${list.length} résultat${list.length > 1 ? 's' : ''} sur tous les mois</p>`;
+  if (q) h += `<p class="small" style="margin:0">${list.length} résultat${list.length > 1 ? 's' : ''} sur tous les mois${byAmount ? ' · montant ' + (qa.includes(',') ? esc(qa) + '…' : 'de ' + esc(qa) + ',00 à ' + esc(qa) + ',99') + ' €' : ''}</p>`;
   if (!list.length) return h + `<p class="empty">Aucune opération${q ? ' trouvée' : ' ce mois-ci'}.</p></main>`;
   const byDay = new Map(); for (const t of list) { const k = t.date; if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(t); }
   for (const [d, ts] of byDay) {
