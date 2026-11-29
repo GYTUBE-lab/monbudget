@@ -411,7 +411,7 @@ const isSkipped = (s, date) => (s.skip || []).includes(date) || ((s.skip || []).
 function twinFor(s, o, taken) {
   return state.transactions.find(t => isPlanned(t) && !t.recurringId && !taken.has(t.id) && t.amount === o.amount && Math.abs(new Date(t.date) - new Date(o.date)) <= 3 * 864e5 &&
     (s.type === 'transfer'
-      ? t.treatment === 'transfer' && t.type === 'expense' && t.account === s.account && (!s.toAccount || state.transactions.some(x => x.transferId === t.transferId && x.id !== t.id && x.account === s.toAccount))
+      ? t.type === 'expense' && t.account === s.account && (t.transferId ? !s.toAccount || state.transactions.some(x => x.transferId === t.transferId && x.id !== t.id && x.account === s.toAccount) : t.treatment === 'transfer' || t.category === SYSTEM.transfer || /virement|epargne|livret/.test(norm(t.label)))
       : t.type === s.type && t.account === s.account && t.treatment !== 'transfer'));
 }
 function dueList(month, acc = '') {
@@ -537,6 +537,7 @@ function createTransfer(from, to, date, amount, label) {
   return out;
 }
 function confirmDue(d, amount, date) {
+  if (d.tx && d.twin && d.sched.type === 'transfer' && !d.tx.transferId) { state.transactions = state.transactions.filter(x => x !== d.tx); d = { ...d, tx: null, twin: false }; } // simple dépense « virement » → vrai virement vers l'épargne
   if (d.tx && d.twin) { const legs = d.tx.transferId ? state.transactions.filter(x => x.transferId === d.tx.transferId) : [d.tx]; for (const x of legs) { delete x.status; x.amount = amount; if (date) x.date = date; x.recurringId = d.sched.id; x.recurringDate = d.occDate; if (x.payment === 'deferred') x.dueDate = dueDateFor(accountById(x.account), x.date); } return d.tx; }
   if (d.tx) { d.tx.status = undefined; delete d.tx.status; d.tx.amount = amount; if (date) { d.tx.date = date; if (d.tx.payment === 'deferred') d.tx.dueDate = dueDateFor(accountById(d.tx.account), date); } return d.tx; }
   const s = d.sched;
@@ -754,7 +755,7 @@ function commitImport(name, accId, items) {
     if (it.due) {
       const d = it.due;
       if (d.tx && !d.twin) { batch.restore.push(JSON.parse(JSON.stringify(d.tx))); delete d.tx.status; d.tx.amount = it.amount; d.tx.date = it.date; d.tx.importId = batch.id; if (d.tx.payment === 'deferred') d.tx.dueDate = dueDateFor(accountById(d.tx.account), it.date); }
-      else if (d.twin) { const legs = d.tx.transferId ? state.transactions.filter(x => x.transferId === d.tx.transferId) : [d.tx]; legs.forEach(x => batch.restore.push(JSON.parse(JSON.stringify(x)))); confirmDue(d, it.amount, it.date); legs.forEach(x => { x.importId = batch.id; }); }
+      else if (d.twin) { const legs = d.tx.transferId ? state.transactions.filter(x => x.transferId === d.tx.transferId) : [d.tx], old = new Set(legs.map(x => x.id)); legs.forEach(x => batch.restore.push(JSON.parse(JSON.stringify(x)))); const t = confirmDue(d, it.amount, it.date); const now = t.transferId ? state.transactions.filter(x => x.transferId === t.transferId) : [t]; now.forEach(x => { x.importId = batch.id; if (!old.has(x.id)) batch.ids.push(x.id); }); }
       else { const t = confirmDue(d, it.amount, it.date); const all = t.transferId ? state.transactions.filter(x => x.transferId === t.transferId) : [t]; all.forEach(x => { x.importId = batch.id; batch.ids.push(x.id); }); }
       continue;
     }
@@ -777,7 +778,7 @@ function undoImport(id) {
   const b = state.imports.find(x => x.id === id); if (!b) return 0;
   const ids = new Set(b.ids); const n = state.transactions.filter(t => ids.has(t.id)).length;
   state.transactions = state.transactions.filter(t => !ids.has(t.id));
-  for (const old of b.restore || []) { const i = state.transactions.findIndex(t => t.id === old.id); if (i >= 0) state.transactions[i] = old; }
+  for (const old of b.restore || []) { const i = state.transactions.findIndex(t => t.id === old.id); if (i >= 0) state.transactions[i] = old; else state.transactions.push(old); }
   state.imports = state.imports.filter(x => x.id !== id);
   return n + (b.restore || []).length;
 }
