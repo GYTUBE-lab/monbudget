@@ -213,7 +213,13 @@ function txRow(t, showDate = false) {
   if (t.note && t.treatment !== 'transfer' && t.treatment !== 'settlement') bits.push(esc(t.note));
   if (showAccounts()) bits.push(esc(accName(t.account)));
   if (t.payment === 'deferred') bits.push('carte différée → ' + dateFR(t.dueDate).slice(0, 5));
+  if (isChecked(t)) bits.unshift('<span class="chk" title="Pointée avec le relevé">✓ pointée</span>');
   return `<button class="row-item" data-act="edit-tx" data-id="${esc(t.id)}">${txIcon(t)}<span class="grow"><span class="t" style="display:block">${esc(t.label)}</span><span class="s" style="display:block">${bits.join(' · ')}</span></span><span class="amt ${amtCls(t)}"${isPlanned(t) ? ' style="opacity:.5"' : ''}>${t.type === 'income' ? '+' : '−'}${money(t.amount)}</span></button>`;
+}
+
+function pointRow(t) {
+  const on = isChecked(t), auto = !!t.importId, pl = isPlanned(t);
+  return `<button class="row-item" data-act="point" data-id="${esc(t.id)}" ${pl ? 'disabled style="opacity:.5"' : ''} aria-pressed="${on}"><span class="pt ${on ? 'on' : ''}" aria-hidden="true">${on ? '✓' : ''}</span><span class="grow"><span class="t" style="display:block">${esc(t.label)}</span><span class="s" style="display:block">${dateFR(t.date).slice(0, 5)} · ${on ? (auto ? 'pointée (importée du relevé)' : 'pointée le ' + dateFR(state.checks[t.id]).slice(0, 5)) : pl ? 'prévue : pas encore passée' : 'à pointer'}${t.payment === 'deferred' ? ' · carte différée → ' + dateFR(t.dueDate).slice(0, 5) : ''}</span></span><span class="amt ${amtCls(t)}">${t.type === 'income' ? '+' : '−'}${money(t.amount)}</span></button>`;
 }
 
 /* ---------- Rendu principal ---------- */
@@ -306,20 +312,33 @@ function opsView() {
   if (ui.ops === 'expense') list = list.filter(t => t.type === 'expense' && t.treatment !== 'transfer');
   if (ui.ops === 'income') list = list.filter(t => t.type === 'income' && t.treatment !== 'transfer');
   if (ui.ops === 'planned') list = list.filter(isPlanned);
+  const isDef = t => t.payment === 'deferred' || t.treatment === 'settlement';
+  if (ui.ops === 'deferred') list = list.filter(isDef);
+  if (ui.ops === 'unchecked') list = list.filter(t => !isChecked(t) && !isPlanned(t));
   const todoSet = new Set(todoTx().map(t => t.id)); if (ui.ops === 'todo') list = list.filter(t => todoSet.has(t.id));
   const nTodo = monthTx(ui.month, ui.acc).filter(t => todoSet.has(t.id)).length;
   const nPlanned = monthTx(ui.month, ui.acc).filter(isPlanned).length;
   const f = (k, l) => `<button class="pill s" data-act="ops-filter" data-f="${k}" aria-pressed="${ui.ops === k}">${l}</button>`;
-  let h = `<div class="page-top"><div class="row"><h1>Opérations</h1><button class="x" data-act="print" aria-label="Imprimer ou enregistrer en PDF">${ic('print', 18)}</button><button class="x" data-act="export-csv" aria-label="Exporter en CSV">${ic('dl', 18)}</button></div>`;
+  const hasDef = state.accounts.some(a => !a.archived && isDeferredAcc(a));
+  const nUnchk = monthTx(ui.month, ui.acc).filter(t => !isChecked(t) && !isPlanned(t)).length;
+  let h = `<div class="page-top"><div class="row"><h1>Opérations</h1><button class="x" data-act="point-mode" aria-pressed="${!!ui.point}" aria-label="Pointer les opérations avec le relevé" title="Pointer avec le relevé" style="${ui.point ? 'background:var(--teal);color:#fff' : ''}">${ic('check', 18)}</button><button class="x" data-act="print" aria-label="Imprimer ou enregistrer en PDF">${ic('print', 18)}</button><button class="x" data-act="export-csv" aria-label="Exporter en CSV">${ic('dl', 18)}</button></div>`;
   if (!q) h += `<div class="row">${monthNav()}${showAccounts() ? `<select data-change="acc" aria-label="Compte">${accOptions(ui.acc, true)}</select>` : ''}</div>`;
   h += `<label class="row" style="border:1px solid var(--field);border-radius:12px;padding:0 12px;height:46px;color:var(--muted)">${ic('search', 18)}<span class="visually-hidden">Rechercher</span><input id="q" data-input="q" value="${esc(ui.q)}" placeholder="Rechercher : libellé, catégorie, ou un montant (ex. 24)" style="flex:1;border:0;outline:none;font-size:16px;background:transparent;min-width:0" autocomplete="off">${ui.q ? `<button class="link" data-act="clear-q">Effacer</button>` : ''}</label>`;
-  h += `<div class="pills">${f('all', 'Toutes')}${f('expense', 'Dépenses')}${f('income', 'Revenus')}${f('planned', 'Prévues' + (nPlanned ? ' · ' + nPlanned : ''))}${nTodo || ui.ops === 'todo' ? f('todo', 'À classer · ' + nTodo) : ''}</div>${nTodo ? `<button class="btn ghost full" data-act="triage" style="margin-top:8px">${cico(TODO_CAT, true)} Classer ${todoTx().length > 1 ? 'les ' + todoTx().length + ' opérations' : 'l’opération'} à catégoriser</button>` : ''}</div><main>`;
+  h += `<div class="pills">${f('all', 'Toutes')}${f('expense', 'Dépenses')}${f('income', 'Revenus')}${f('planned', 'Prévues' + (nPlanned ? ' · ' + nPlanned : ''))}${hasDef || ui.ops === 'deferred' ? f('deferred', 'Carte différée') : ''}${ui.point || ui.ops === 'unchecked' ? f('unchecked', 'Non pointées · ' + nUnchk) : ''}${nTodo || ui.ops === 'todo' ? f('todo', 'À classer · ' + nTodo) : ''}</div>${nTodo ? `<button class="btn ghost full" data-act="triage" style="margin-top:8px">${cico(TODO_CAT, true)} Classer ${todoTx().length > 1 ? 'les ' + todoTx().length + ' opérations' : 'l’opération'} à catégoriser</button>` : ''}</div><main>`;
   if (q) h += `<p class="small" style="margin:0">${list.length} résultat${list.length > 1 ? 's' : ''} sur tous les mois${byAmount ? ' · montant ' + (qa.includes(',') ? esc(qa) + '…' : 'de ' + esc(qa) + ',00 à ' + esc(qa) + ',99') + ' €' : ''}</p>`;
+  if (ui.ops === 'deferred' && list.length) {
+    const buys = list.filter(t => t.payment === 'deferred'), tot = buys.reduce((a, t) => a + (t.type === 'income' ? -t.amount : t.amount), 0), dues = [...new Set(buys.map(t => t.dueDate))].sort();
+    h += `<section class="card head" style="padding:12px 16px;flex-wrap:wrap;gap:4px"><span><b>${buys.length} achat${buys.length > 1 ? 's' : ''} carte différée</b><span class="tiny" style="display:block">${dues.length ? 'Débité' + (dues.length > 1 ? 's les ' : ' le ') + dues.map(d => dateFR(d).slice(0, 5)).join(', ') : ''}${list.length > buys.length ? ' · + débit global de la carte' : ''}</span></span><b class="neg num">−${money(tot)}</b></section>`;
+  }
+  if (ui.point) {
+    const acc = ui.acc || (activeAccounts().length === 1 ? activeAccounts()[0].id : ''), cb = acc ? checkedBalance(acc) : null;
+    h += `<section class="card" style="padding:12px 16px;border:2px solid var(--teal)"><b>Pointage avec le relevé</b><p class="tiny" style="margin:4px 0 0">Touchez une opération pour la pointer ✓ quand elle figure sur votre relevé bancaire (les lignes importées de la banque sont pointées d’office). Touchez à nouveau pour enlever le pointage. Vos opérations ne sont pas modifiées.</p>${acc ? `<div class="head" style="margin-top:8px"><span>Solde pointé · ${esc(accName(acc))}</span><b class="num">${cb == null ? '—' : money(cb)}</b></div><p class="tiny" style="margin:2px 0 0">À comparer avec le solde de votre relevé. S’ils diffèrent, regardez les opérations « Non pointées ».</p>` : `<p class="tiny b" style="margin:6px 0 0">Choisissez un compte en haut pour voir le solde pointé.</p>`}<button class="btn ghost full" data-act="point-mode" style="margin-top:8px">Terminer le pointage</button></section>`;
+  }
   if (!list.length) return h + `<p class="empty">Aucune opération${q ? ' trouvée' : ' ce mois-ci'}.</p></main>`;
   const byDay = new Map(); for (const t of list) { const k = t.date; if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(t); }
   for (const [d, ts] of byDay) {
     const dt = new Date(d + 'T12:00:00');
-    h += `<div class="sec">${dt.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: q ? 'numeric' : undefined })}</div><section class="card list">${ts.map(t => txRow(t)).join('')}</section>`;
+    h += `<div class="sec">${dt.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: q ? 'numeric' : undefined })}</div><section class="card list">${ts.map(t => ui.point ? pointRow(t) : txRow(t)).join('')}</section>`;
   }
   return h + '</main>';
 }
@@ -1402,6 +1421,8 @@ function act(name, b) {
     case 'group': ui.group = b.dataset.g; try { localStorage.setItem(ED.key + '-ui-group', ui.group); } catch {} render(); break;
     case 'bilan-group': ui.bilanGroup = b.dataset.g; render(); break;
     case 'ops-filter': ui.ops = b.dataset.f; render(); break;
+    case 'point-mode': ui.point = !ui.point; if (!ui.point && ui.ops === 'unchecked') ui.ops = 'all'; render(); break;
+    case 'point': { const t = state.transactions.find(x => x.id === b.dataset.id); if (!t) break; if (t.importId) { toast('Ligne importée du relevé : déjà pointée'); break; } toggleCheck(t.id); save({ silent: true }); render(); break; }
     case 'clear-q': ui.q = ''; render(); break;
     case 'add': addMenu(); break;
     case 'form': {

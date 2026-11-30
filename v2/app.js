@@ -166,6 +166,7 @@ function validate(s) {
   if (Array.isArray(s.categories) && !s.categories.some(c => c.name === OFF_CAT)) s.categories.push({ name: OFF_CAT, group: 'perso', kind: 'both', subs: ['Avance / prêt à un proche', 'Remboursement d’un proche', 'Achat pour quelqu’un', 'Correction'], hidden: false });
   if (!Array.isArray(s.rules)) s.rules = [];
   if (!Array.isArray(s.loans)) s.loans = [];
+  if (!s.checks || typeof s.checks !== 'object' || Array.isArray(s.checks)) s.checks = {};
   if (!s.groups.some(g => g.id === 'perso')) s.groups.unshift({ id: 'perso', name: 'Vie courante', tab: false });
   s.budgets ||= {}; s.settings ||= {}; s.settings.bungalowRates ||= { Airbnb: 15, Booking: 17 };
   for (const a of s.accounts) if (!a || typeof a.id !== 'string' || typeof a.name !== 'string') throw Error('Compte invalide.');
@@ -263,6 +264,15 @@ const cashDelta = t => t.treatment === 'settlement' ? 0 : (t.type === 'income' ?
 const parts = t => t.splits?.length ? t.splits.map(l => ({ category: l.category, subcategory: l.subcategory || '', amount: l.amount })) : [{ category: t.category, subcategory: t.subcategory || '', amount: t.amount }];
 const catByName = n => state.categories.find(c => c.name === n);
 const groupOf = n => { const g = catByName(n)?.group || guessGroup(n); return groupById(g) ? g : 'perso'; };
+/* Pointage : coché quand l'opération figure sur le relevé. Gardé à part ({ id: date }) : l'opération n'est pas modifiée.
+   Une ligne importée du relevé est pointée d'office. */
+const isChecked = t => !!(t.importId || state.checks?.[t.id]);
+function toggleCheck(id) { state.checks ||= {}; if (state.checks[id]) delete state.checks[id]; else state.checks[id] = today(); }
+function checkedBalance(accId, at = today()) {
+  const a = accountById(accId); if (!a || a.opening == null) return null;
+  let b = a.opening; for (const t of state.transactions) if (t.account === accId && !isPlanned(t) && isChecked(t)) { const d = cashDate(t); if (d >= a.start && d <= at) b += cashDelta(t); }
+  return b;
+}
 function balance(accId, at = today()) {
   const a = accountById(accId); if (!a || a.opening == null) return null;
   let b = a.opening;
@@ -794,7 +804,7 @@ function analyseCSV(text, accId) {
     if (it.dup) continue;
     const cands = state.transactions.filter(t => !usedMan.has(t.id) && !t.importId && !isPlanned(t) && t.account === accId && t.type === it.type && t.amount === it.amount && t.treatment !== 'settlement' && Math.abs(new Date(t.date) - new Date(it.date)) <= 4 * DAY)
       .sort((a, b) => Math.abs(new Date(a.date) - new Date(it.date)) - Math.abs(new Date(b.date) - new Date(it.date)));
-    if (cands[0]) { usedMan.add(cands[0].id); it.manual = cands[0]; }
+    if (cands[0]) { usedMan.add(cands[0].id); it.manual = cands[0]; }  // pointée à l'enregistrement de l'import
   }
   /* Rapproche les lignes des échéances prévues (évite de les compter deux fois) */
   const used = new Set();
@@ -827,8 +837,9 @@ function analyseCSV(text, accId) {
   return { items, skipped };
 }
 function commitImport(name, accId, items) {
-  const batch = { id: uid(), name, account: accId, ids: [], restore: [], at: new Date().toISOString() };
+  const batch = { id: uid(), name, account: accId, ids: [], restore: [], checked: [], at: new Date().toISOString() };
   for (const it of items) {
+    if (it.manual && !state.checks?.[it.manual.id]) { (state.checks ||= {})[it.manual.id] = today(); batch.checked.push(it.manual.id); }
     if (it.dup || it.manual) continue;
     if (it.due) {
       const d = it.due;
@@ -856,6 +867,7 @@ function undoImport(id) {
   const b = state.imports.find(x => x.id === id); if (!b) return 0;
   const ids = new Set(b.ids); const n = state.transactions.filter(t => ids.has(t.id)).length;
   state.transactions = state.transactions.filter(t => !ids.has(t.id));
+  for (const id of b.checked || []) delete state.checks?.[id];
   for (const old of b.restore || []) { const i = state.transactions.findIndex(t => t.id === old.id); if (i >= 0) state.transactions[i] = old; else state.transactions.push(old); }
   state.imports = state.imports.filter(x => x.id !== id);
   return n + (b.restore || []).length;
