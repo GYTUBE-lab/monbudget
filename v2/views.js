@@ -219,7 +219,7 @@ function txRow(t, showDate = false) {
 
 function pointRow(t) {
   const on = isChecked(t), auto = !!t.importId, pl = isPlanned(t);
-  return `<button class="row-item" data-act="point" data-id="${esc(t.id)}" ${pl ? 'disabled style="opacity:.5"' : ''} aria-pressed="${on}"><span class="pt ${on ? 'on' : ''}" aria-hidden="true">${on ? '✓' : ''}</span><span class="grow"><span class="t" style="display:block">${esc(t.label)}</span><span class="s" style="display:block">${dateFR(t.date).slice(0, 5)} · ${on ? (auto ? 'pointée (importée du relevé)' : 'pointée le ' + dateFR(state.checks[t.id]).slice(0, 5)) : pl ? 'prévue : pas encore passée' : 'à pointer'}${t.payment === 'deferred' ? ' · carte différée → ' + dateFR(t.dueDate).slice(0, 5) : ''}</span></span><span class="amt ${amtCls(t)}">${t.type === 'income' ? '+' : '−'}${money(t.amount)}</span></button>`;
+  return `<div class="pt-row" style="display:flex;align-items:center;gap:4px"><button class="row-item" data-act="point" data-id="${esc(t.id)}" ${pl ? 'disabled style="opacity:.5;flex:1;min-width:0"' : 'style="flex:1;min-width:0"'} aria-pressed="${on}"><span class="pt ${on ? 'on' : ''}" aria-hidden="true">${on ? '✓' : ''}</span><span class="grow"><span class="t" style="display:block">${esc(t.label)}</span><span class="s" style="display:block">${dateFR(t.date).slice(0, 5)} · ${on ? (auto ? 'pointée (importée du relevé)' : 'pointée le ' + dateFR(state.checks[t.id]).slice(0, 5)) : pl ? 'prévue : pas encore passée' : 'à pointer'}${t.payment === 'deferred' ? ' · carte différée → ' + dateFR(t.dueDate).slice(0, 5) : ''}</span></span><span class="amt ${amtCls(t)}">${t.type === 'income' ? '+' : '−'}${money(t.amount)}</span></button><button class="x" data-act="point-del" data-id="${esc(t.id)}" aria-label="Supprimer ${esc(t.label)}" title="Supprimer" style="flex:0 0 auto;width:40px;height:40px;color:#B23A2A">${ic('trash', 18)}</button></div>`;
 }
 
 /* ---------- Rendu principal ---------- */
@@ -332,7 +332,7 @@ function opsView() {
   }
   if (ui.point) {
     const acc = ui.acc || (activeAccounts().length === 1 ? activeAccounts()[0].id : ''), cb = acc ? checkedBalance(acc) : null;
-    h += `<section class="card" style="padding:12px 16px;border:2px solid var(--teal)"><b>Pointage avec le relevé</b><p class="tiny" style="margin:4px 0 0">Touchez une opération pour la pointer ✓ quand elle figure sur votre relevé bancaire (les lignes importées de la banque sont pointées d’office). Touchez à nouveau pour enlever le pointage. Vos opérations ne sont pas modifiées.</p>${acc ? `<div class="head" style="margin-top:8px"><span>Solde pointé · ${esc(accName(acc))}</span><b class="num">${cb == null ? '—' : money(cb)}</b></div><p class="tiny" style="margin:2px 0 0">À comparer avec le solde de votre relevé. S’ils diffèrent, regardez les opérations « Non pointées ».</p>` : `<p class="tiny b" style="margin:6px 0 0">Choisissez un compte en haut pour voir le solde pointé.</p>`}<button class="btn ghost full" data-act="point-mode" style="margin-top:8px">Terminer le pointage</button></section>`;
+    h += `<section class="card" style="padding:12px 16px;border:2px solid var(--teal)"><b>Pointage avec le relevé</b><p class="tiny" style="margin:4px 0 0">Touchez une opération pour la pointer ✓ quand elle figure sur votre relevé bancaire (les lignes importées de la banque sont pointées d’office). Touchez à nouveau pour enlever le pointage (le pointage ne modifie pas l’opération). La corbeille supprime une opération en trop.</p>${acc ? `<div class="head" style="margin-top:8px"><span>Solde pointé · ${esc(accName(acc))}</span><b class="num">${cb == null ? '—' : money(cb)}</b></div><p class="tiny" style="margin:2px 0 0">À comparer avec le solde de votre relevé. S’ils diffèrent, regardez les opérations « Non pointées ».</p>` : `<p class="tiny b" style="margin:6px 0 0">Choisissez un compte en haut pour voir le solde pointé.</p>`}${ui.undoDel ? `<button class="btn ghost full" data-act="point-undo" style="margin-top:8px">↩ Annuler la suppression de « ${esc(ui.undoDel.txs[0].label)} »</button>` : ''}<button class="btn ghost full" data-act="point-mode" style="margin-top:8px">Terminer le pointage</button></section>`;
   }
   if (!list.length) return h + `<p class="empty">Aucune opération${q ? ' trouvée' : ' ce mois-ci'}.</p></main>`;
   const byDay = new Map(); for (const t of list) { const k = t.date; if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(t); }
@@ -1421,7 +1421,15 @@ function act(name, b) {
     case 'group': ui.group = b.dataset.g; try { localStorage.setItem(ED.key + '-ui-group', ui.group); } catch {} render(); break;
     case 'bilan-group': ui.bilanGroup = b.dataset.g; render(); break;
     case 'ops-filter': ui.ops = b.dataset.f; render(); break;
-    case 'point-mode': ui.point = !ui.point; if (!ui.point && ui.ops === 'unchecked') ui.ops = 'all'; render(); break;
+    case 'point-mode': ui.point = !ui.point; ui.undoDel = null; if (!ui.point && ui.ops === 'unchecked') ui.ops = 'all'; render(); break;
+    case 'point-del': {
+      const t = state.transactions.find(x => x.id === b.dataset.id); if (!t) break;
+      if (!confirm('Supprimer « ' + t.label + ' » (' + (t.type === 'income' ? '+' : '−') + money(t.amount) + ' le ' + dateFR(t.date).slice(0, 5) + ') ?' + (t.transferId ? '\nLes deux côtés du virement seront supprimés.' : ''))) break;
+      const gone = state.transactions.filter(x => x.id === t.id || (t.transferId && x.transferId === t.transferId)), chk = {};
+      for (const x of gone) { if (state.checks?.[x.id]) chk[x.id] = state.checks[x.id]; delete state.checks?.[x.id]; }
+      deleteTx(t.id); ui.undoDel = { txs: JSON.parse(JSON.stringify(gone)), chk }; save(); render(); toast('Supprimée · « Annuler » dans le cadre de pointage'); break;
+    }
+    case 'point-undo': { const u = ui.undoDel; if (!u) break; state.transactions.push(...u.txs); Object.assign(state.checks ||= {}, u.chk); ui.undoDel = null; save(); render(); toast('Opération restaurée'); break; }
     case 'point': { const t = state.transactions.find(x => x.id === b.dataset.id); if (!t) break; if (t.importId) { toast('Ligne importée du relevé : déjà pointée'); break; } toggleCheck(t.id); save({ silent: true }); render(); break; }
     case 'clear-q': ui.q = ''; render(); break;
     case 'add': addMenu(); break;
