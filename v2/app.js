@@ -604,6 +604,58 @@ function splitPlan(total, n, per, start) {
   return Array.from({ length: n }, (_, k) => ({ date: clampDay(addMonths(ym, k), day), amount: k === n - 1 ? last : p }));
 }
 
+/* ---------- Lecture d'un ticket de caisse (texte, PDF ou image lus sur l'appareil) ----------
+   Seuls les articles et montants sont gardés : fidélité, carte, codes et numéros sont ignorés. */
+const TK_SKIP = /total|a payer|net a payer|sous[ -]?total|tva|\bht\b|\bttc\b|carte|\bcb\b|visa|mastercard|especes|rendu|monnaie|paye|paiement|fidelit|cagnotte|solde|avantage carte|ticket|merci|\btel\b|telephone|siret|horaire|\blun\b|\bdim\b|caisse|magasin|n° |numero|transaction|autoris|client|qte x|montant|produit|article(s)? :|nb art/;
+function parseTicketText(text) {
+  const items = []; let total = 0;
+  const num = v => Math.round(parseFloat(String(v).replace(',', '.')) * 100);
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const line = raw.replace(/€|\bEUR\b|\bEUROS?\b/gi, ' ').replace(/[ \t]+/g, ' ').trim(); if (!line) continue;
+    const n = norm(line);
+    const am = line.match(/(-?\d{1,4}[.,]\d{2})\s*(?:[A-Z]{1,2}|\*)?$/);
+    if (/total|a payer|net a payer/.test(n) && !/sous[ -]?total/.test(n)) { if (am) total = Math.abs(num(am[1])); continue; }
+    if (!am || TK_SKIP.test(n)) continue;
+    let label = line.slice(0, am.index).trim();
+    label = label.replace(/^\d{1,2}(?:[.,]\d{1,2})?\s*%\s*/, '').replace(/^[A-D]\s+(?=\S{2})/, '');                    // taux de TVA en tête
+    const q = label.match(/\s(\d{1,3}(?:[.,]\d{1,3})?)\s*[xX*]\s*(\d{1,4}[.,]\d{2})$/); let qty = 1;      // « 2 x 1.39 »
+    if (q) { qty = Math.round(parseFloat(q[1].replace(',', '.'))) || 1; label = label.slice(0, q.index).trim(); }
+    label = label.replace(/\s+\d{1,3}(?:[.,]\d{1,3})?\s*[xX*]?$/, '').replace(/[.\s]+$/, '').trim();
+    if (!label || !/[a-zA-Z]{2}/.test(label)) continue;
+    let amount = num(am[1]);
+    if (amount < 0 || /remise|reduc|promo|bon d|coupon|avantage|offre/.test(norm(label))) { const prev = items[items.length - 1]; if (prev) prev.amount = Math.max(0, prev.amount - Math.abs(amount)); else items.push({ label: 'Remise', amount: -Math.abs(amount), qty: 1 }); continue; }
+    items.push({ label, amount, qty });
+  }
+  /* Articles identiques regroupés : « SARD CBLE H OLIVE ×3 » */
+  const map = new Map();
+  for (const it of items) { const k = norm(it.label); const e = map.get(k); if (e) { e.amount += it.amount; e.qty += it.qty; } else map.set(k, { ...it }); }
+  const out = [...map.values()].filter(i => i.amount !== 0);
+  return { items: out, total, sum: out.reduce((a, i) => a + i.amount, 0) };
+}
+const TK_CATS = [
+  ['Hygiène et soins', /shamp|savon|gel douche|douche|dentif|brosse a dent|deo|deodor|coton|rasoir|mouchoir|papier toil|\bpq\b|couche|lingette|creme|parfum|maquill|serviette hyg|protege|soin/],
+  ['Entretien de la maison', /lessive|javel|eponge|sac poub|poubelle|essuie|sopalin|vaisselle|nettoy|detach|adouciss|ampoule|\bpile|aluminium|\balu\b|film etir|wc |canard|desodor|insectic|allume/],
+  ['Animaux', /croquette|patee|litiere|\bchat\b|\bchien\b|friskies|felix|whiskas|pedigree|sheba|purina/],
+];
+const ticketCategory = (label, fallback) => { const n = norm(label); for (const [c, re] of TK_CATS) if (re.test(n) && catByName(c)) return c; return fallback; };
+function loadScriptOnce(src) { return new Promise((ok, ko) => { if (document.querySelector('script[src="' + src + '"]')) return ok(); const el = document.createElement('script'); el.src = src; el.onload = () => ok(); el.onerror = () => ko(Error('Chargement impossible (connexion ?)')); document.head.appendChild(el); }); }
+async function ticketFromImage(file, onProgress) {
+  await loadScriptOnce('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+  const w = await window.Tesseract.createWorker('fra', 1, { logger: m => { if (m.status === 'recognizing text' && onProgress) onProgress(Math.round(m.progress * 100)); } });
+  try { await w.setParameters({ tessedit_pageseg_mode: '6' }); const { data } = await w.recognize(file); return data.text || ''; } finally { await w.terminate(); }
+}
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
+async function ticketFromPDF(file) {
+  const pdfjs = await import(PDFJS + 'pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise; const lines = [];
+  for (let i = 1; i <= Math.min(doc.numPages, 6); i++) {
+    const tc = await (await doc.getPage(i)).getTextContent(), rows = [];
+    for (const it of tc.items) { if (!it.str || !it.str.trim()) continue; const y = it.transform[5], x = it.transform[4]; let r = rows.find(r => Math.abs(r.y - y) < 3); if (!r) rows.push(r = { y, parts: [] }); r.parts.push({ x, s: it.str }); }
+    rows.sort((a, b) => b.y - a.y).forEach(r => lines.push(r.parts.sort((a, b) => a.x - b.x).map(p => p.s.trim()).join('  ')));
+  }
+  return lines.join('\n');
+}
+
 /* ---------- Conversion depuis la version actuelle (v1) ---------- */
 function convertV1(s1) {
   if (!s1 || !Array.isArray(s1.transactions)) throw Error('Données de la version actuelle illisibles.');

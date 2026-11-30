@@ -660,9 +660,27 @@ function txForm(type, opts = {}) {
   const drawSplits = () => {
     const box = $('#splitBox'); if (!box) return;
     if (!sf().elements.split.checked) { box.innerHTML = ''; return; }
+    const tkBar = `<div class="tk-read" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span class="tiny b" style="flex-basis:100%">Remplir depuis le ticket (lu sur l’appareil, rien n’est envoyé) :</span><label class="btn sm ghost" style="cursor:pointer">📷 Photo / capture<input type="file" accept="image/*" data-change="tk-img" class="visually-hidden"></label><label class="btn sm ghost" style="cursor:pointer">📄 E-ticket PDF<input type="file" accept="application/pdf,.pdf" data-change="tk-pdf" class="visually-hidden"></label><button type="button" class="btn sm ghost" data-act="tk-paste">📋 Coller le texte</button></div>${F.tkPaste ? `<textarea name="tkText" rows="6" placeholder="Collez ici le texte du ticket" style="width:100%;box-sizing:border-box;border:1px solid var(--field);border-radius:12px;padding:10px;font:inherit"></textarea><button type="button" class="btn sm" data-act="tk-parse">Lire le texte</button>` : ''}<div id="tkMsg">${F.tkMsg || ''}</div>`;
     if (!F.splits?.length) F.splits = [{ label: '', category: val('category') || 'Alimentation', subcategory: '', amount: parseAmount(val('amount')) || 0 }, { label: '', category: 'Entretien de la maison', subcategory: '', amount: 0 }];
     const sum = F.splits.reduce((a, l) => a + (l.amount || 0), 0), total = parseAmount(val('amount')) || 0;
-    box.innerHTML = F.splits.map((l, i) => `<div class="split-card"><div class="split-line"><select data-change="split-cat" data-i="${i}" aria-label="Catégorie ligne ${i + 1}">${catOptions(l.category, 'expense')}</select><input data-input="split-amt" data-i="${i}" inputmode="decimal" value="${l.amount ? amountInput(l.amount) : ''}" placeholder="0,00" aria-label="Montant ligne ${i + 1}"><button type="button" class="x" data-act="split-del" data-i="${i}" aria-label="Retirer la ligne">${ic('x', 14)}</button></div><input class="split-lbl" data-input="split-lbl" data-i="${i}" value="${esc(l.label && l.label !== l.category ? l.label : '')}" placeholder="${i === 0 && F.autoFirst !== false ? 'Le reste du ticket (calculé seul)' : 'Article, détail (facultatif)'}" aria-label="Détail ligne ${i + 1}"></div>`).join('') + `<div class="head small"><button type="button" class="link" data-act="split-add">+ Ajouter une ligne</button><span class="${sum === total ? 'pos b' : 'neg b'}">${sum === total ? 'Total juste ✓' : 'Reste ' + money(total - sum)}</span></div>`;
+    box.innerHTML = tkBar + F.splits.map((l, i) => `<div class="split-card"><div class="split-line"><select data-change="split-cat" data-i="${i}" aria-label="Catégorie ligne ${i + 1}">${catOptions(l.category, 'expense')}</select><input data-input="split-amt" data-i="${i}" inputmode="decimal" value="${l.amount ? amountInput(l.amount) : ''}" placeholder="0,00" aria-label="Montant ligne ${i + 1}"><button type="button" class="x" data-act="split-del" data-i="${i}" aria-label="Retirer la ligne">${ic('x', 14)}</button></div><input class="split-lbl" data-input="split-lbl" data-i="${i}" value="${esc(l.label && l.label !== l.category ? l.label : '')}" placeholder="${i === 0 && F.autoFirst !== false ? 'Le reste du ticket (calculé seul)' : 'Article, détail (facultatif)'}" aria-label="Détail ligne ${i + 1}"></div>`).join('') + `<div class="head small"><button type="button" class="link" data-act="split-add">+ Ajouter une ligne</button><span class="${sum === total ? 'pos b' : 'neg b'}">${sum === total ? 'Total juste ✓' : 'Reste ' + money(total - sum)}</span></div>`;
+  };
+  /* Ticket lu : une ligne par article (identiques regroupés), catégorie devinée, total contrôlé */
+  const applyTicket = (res, src) => {
+    if (!res.items.length) { F.tkMsg = `<p class="alert">Aucun article reconnu ${esc(src)}. Essayez une image plus nette, le PDF, ou collez le texte.</p>`; drawSplits(); return; }
+    const fb = val('category') && val('category') !== TODO_CAT ? val('category') : (catByName('Alimentation') ? 'Alimentation' : 'Autres');
+    F.splits = res.items.map(i => ({ label: i.label + (i.qty > 1 ? ' ×' + i.qty : ''), category: ticketCategory(i.label, fb), subcategory: '', amount: i.amount }));
+    F.autoFirst = false; F.tkPaste = false;
+    const cur = parseAmount(val('amount')) || 0, ref = res.total || res.sum;
+    if (!cur) { sf().elements.amount.value = amountInput(ref); }
+    const tot = parseAmount(val('amount')) || 0;
+    F.tkMsg = `<p class="alert" style="display:block">${ic('check', 18)} ${res.items.length} article${res.items.length > 1 ? 's' : ''} lu${res.items.length > 1 ? 's' : ''} · somme ${money(res.sum)}${res.total ? ' · total du ticket ' + money(res.total) : ''}${res.total && res.total !== res.sum ? ' <b>(écart ' + money(res.total - res.sum) + ' : remise ou ligne mal lue ?)</b>' : ''}${tot && tot !== ref ? ' · <b>le montant de la dépense (' + money(tot) + ') est différent</b>' : ''}. Vérifiez les lignes, puis enregistrez.<br><button type="button" class="link" data-act="tk-group">Regrouper par catégorie</button></p>`;
+    drawSplits();
+  };
+  const tkRun = async (job, src) => {
+    F.tkMsg = `<p class="tiny b" id="tkProg">Lecture ${esc(src)}… la première fois, cela peut prendre quelques secondes.</p>`; drawSplits();
+    try { const text = await job(p => { const el = $('#tkProg'); if (el) el.textContent = 'Lecture de l’image… ' + p + ' %'; }); applyTicket(parseTicketText(text), src); }
+    catch (err) { F.tkMsg = `<p class="alert">Lecture impossible : ${esc(err.message || String(err))}. Une connexion internet est nécessaire la première fois.</p>`; drawSplits(); }
   };
   const NX_MORE = [10, 12, 18, 24, 36, 48, 60];
   const nxPlan = () => splitPlan(parseAmount(val('amount')) || 0, F.nx || 4, parseAmount(sf().elements.nxPer?.value || '') || 0, val('date') || today());
@@ -795,6 +813,9 @@ function txForm(type, opts = {}) {
     'draft-drop': () => { setDraft(null); const a = sf().querySelector('[data-act=draft-resume]')?.closest('.alert'); if (a) a.remove(); toast('Brouillon effacé'); },
     'buy-add': () => { readBuyDates(); const last = F.buys[F.buys.length - 1]; F.buys.push({ date: last?.date || today(), label: '', category: 'Alimentation', amount: 0 }); drawBuys(); },
     'buy-del': b => { readBuyDates(); F.buys.splice(Number(b.dataset.i), 1); if (!F.buys.length) sf().elements.buys.checked = false; drawBuys(); },
+    'tk-paste': () => { F.tkPaste = !F.tkPaste; drawSplits(); setTimeout(() => sf().elements.tkText?.focus(), 50); },
+    'tk-parse': () => applyTicket(parseTicketText(sf().elements.tkText?.value || ''), 'dans le texte'),
+    'tk-group': () => { const m = new Map(); for (const l of F.splits) { const e = m.get(l.category); if (e) { e.amount += l.amount; e.n++; } else m.set(l.category, { ...l, n: 1 }); } F.splits = [...m.values()].map(e => ({ label: e.n > 1 ? e.n + ' articles' : e.label, category: e.category, subcategory: '', amount: e.amount })); F.tkMsg = ''; drawSplits(); },
     'split-add': () => { F.splits.push({ label: '', category: 'Autres', subcategory: '', amount: 0 }); drawSplits(); },
     'split-del': b => { F.splits.splice(Number(b.dataset.i), 1); if (!F.splits.length) sf().elements.split.checked = false; drawSplits(); },
     save: () => {
@@ -852,6 +873,8 @@ function txForm(type, opts = {}) {
   };
   sheet.changes = {
     'pick-cat-sel': el => { if (!el.value) return; F.touchedCat = true; sf().elements.category.value = el.value; sf().elements.subcategory.value = ''; drawCats(); },
+    'tk-img': el => { const f = el.files?.[0]; el.value = ''; if (f) tkRun(p => ticketFromImage(f, p), 'de l’image'); },
+    'tk-pdf': el => { const f = el.files?.[0]; el.value = ''; if (f) tkRun(() => ticketFromPDF(f), 'du PDF'); },
     'split-cat': el => { F.splits[Number(el.dataset.i)].category = el.value; },
     'tk-cat': el => { F.buys[Number(el.dataset.i)].tk[Number(el.dataset.j)].category = el.value; },
     'buy-cat': el => { const b = F.buys[Number(el.dataset.i)]; b.category = el.value; b.touched = true; },
