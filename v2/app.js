@@ -606,21 +606,27 @@ function splitPlan(total, n, per, start) {
 
 /* ---------- Lecture d'un ticket de caisse (texte, PDF ou image lus sur l'appareil) ----------
    Seuls les articles et montants sont gardés : fidélité, carte, codes et numéros sont ignorés. */
-const TK_SKIP = /total|a payer|net a payer|sous[ -]?total|tva|\bht\b|\bttc\b|carte|\bcb\b|visa|mastercard|especes|rendu|monnaie|paye|paiement|fidelit|cagnotte|solde|avantage carte|ticket|merci|\btel\b|telephone|siret|horaire|\blun\b|\bdim\b|caisse|magasin|n° |numero|transaction|autoris|client|qte x|montant|produit|article(s)? :|nb art/;
+const TK_SKIP = /total|a payer|net a payer|sous[ -]?total|tva|\bht\b|\bttc\b|carte|\bcb\b|visa|mastercard|especes|rendu|monnaie|paye|paiement|fidelit|cagnotte|solde|avantage carte|ticket|merci|\btel\b|telephone|siret|horaire|\blun\b|\bdim\b|caisse|magasin|n° |numero|transaction|autoris|client|qte x|montant|produit|article(s)? :|nb art|cumul|vous venez|obtenu/;
 function parseTicketText(text) {
-  const items = []; let total = 0;
+  const items = []; let total = 0, pending = '', done = false;
   const num = v => Math.round(parseFloat(String(v).replace(',', '.')) * 100);
   for (const raw of String(text || '').split(/\r?\n/)) {
-    const line = raw.replace(/€|\bEUR\b|\bEUROS?\b/gi, ' ').replace(/[ \t]+/g, ' ').trim(); if (!line) continue;
+    if (done) break;                                                                      // après le total : paiement, fidélité, TVA… ignorés
+    const line = raw.replace(/€|\bEUR\b|\bEUROS?\b/gi, ' ').replace(/[ \t]+/g, ' ').trim().replace(/^(?:\*+\s*x?\s*\*?\s*|x\s+(?=[A-Z]{3}))/i, '');
+    if (!line) continue;
+    if (/^>>|^-{3,}|^={3,}/.test(line)) { pending = ''; continue; }                        // rayons « >> EPICERIE », séparateurs
     const n = norm(line);
-    const am = line.match(/(-?\d{1,4}[.,]\d{2})\s*(?:[A-Z]{1,2}|\*)?$/);
-    if (/total|a payer|net a payer/.test(n) && !/sous[ -]?total/.test(n)) { if (am) total = Math.abs(num(am[1])); continue; }
-    if (!am || TK_SKIP.test(n)) continue;
+    const am = line.match(/(-?\d{1,4}[.,]\d{2})\s*(?:[A-Z]{1,2}|\*|\d{1,2})?[^\w€]{0,3}$/);              // montant en fin de ligne, code TVA éventuel après
+    if (/total|a payer|net a payer/.test(n) && !/sous[ -]?total/.test(n)) { if (am) total = Math.abs(num(am[1])); done = true; continue; }
+    if (!am) { pending = !TK_SKIP.test(n) && /[a-zA-Z]{3}/.test(line) ? line : ''; continue; } // libellé sur une ligne, quantité × prix sur la suivante
+    if (TK_SKIP.test(n)) { pending = ''; continue; }
     let label = line.slice(0, am.index).trim();
-    label = label.replace(/^\d{1,2}(?:[.,]\d{1,2})?\s*%\s*/, '').replace(/^[A-D]\s+(?=\S{2})/, '');                    // taux de TVA en tête
-    const q = label.match(/\s(\d{1,3}(?:[.,]\d{1,3})?)\s*[xX*]\s*(\d{1,4}[.,]\d{2})$/); let qty = 1;      // « 2 x 1.39 »
+    label = label.replace(/^\d{1,2}(?:[.,]\d{1,2})?\s*%\s*/, '').replace(/^[A-D]\s+(?=\S{2})/, '');
+    const q = label.match(/(?:^|\s)(\d{1,3}(?:[.,]\d{1,3})?)\s*[xX*]\s*(\d{1,4}[.,]\d{2})$/); let qty = 1;
     if (q) { qty = Math.round(parseFloat(q[1].replace(',', '.'))) || 1; label = label.slice(0, q.index).trim(); }
     label = label.replace(/\s+\d{1,3}(?:[.,]\d{1,3})?\s*[xX*]?$/, '').replace(/[.\s]+$/, '').trim();
+    if (!/[a-zA-Z]{2}/.test(label) && pending) label = pending;
+    pending = '';
     if (!label || !/[a-zA-Z]{2}/.test(label)) continue;
     let amount = num(am[1]);
     if (amount < 0 || /remise|reduc|promo|bon d|coupon|avantage|offre/.test(norm(label))) { const prev = items[items.length - 1]; if (prev) prev.amount = Math.max(0, prev.amount - Math.abs(amount)); else items.push({ label: 'Remise', amount: -Math.abs(amount), qty: 1 }); continue; }
@@ -639,10 +645,30 @@ const TK_CATS = [
 ];
 const ticketCategory = (label, fallback) => { const n = norm(label); for (const [c, re] of TK_CATS) if (re.test(n) && catByName(c)) return c; return fallback; };
 function loadScriptOnce(src) { return new Promise((ok, ko) => { if (document.querySelector('script[src="' + src + '"]')) return ok(); const el = document.createElement('script'); el.src = src; el.onload = () => ok(); el.onerror = () => ko(Error('Chargement impossible (connexion ?)')); document.head.appendChild(el); }); }
+/* Photo d'un ticket papier : agrandie, en gris, contraste étiré, puis noir et blanc (bien meilleur sur papier thermique) */
+async function ticketCanvas(file, th) {
+  const bmp = await createImageBitmap(file), scale = Math.min(2.5, 1800 / bmp.width), w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, w, h);
+  const img = x.getImageData(0, 0, w, h), d = img.data, hist = new Uint32Array(256), L = new Uint8ClampedArray(w * h);
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) { const v = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0; L[j] = v; hist[v]++; }
+  let lo = 0, hi = 255, acc = 0; const n = w * h; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > n * 0.01) { lo = v; break; } } acc = 0; for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > n * 0.01) { hi = v; break; } }
+  const k = 255 / Math.max(1, hi - lo);
+  for (let i = 0, j = 0; i < d.length; i += 4, j++) { let v = (L[j] - lo) * k; if (th) v = v < th ? 0 : 255; d[i] = d[i + 1] = d[i + 2] = v; }
+  x.putImageData(img, 0, 0); return c;
+}
 async function ticketFromImage(file, onProgress) {
   await loadScriptOnce('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
-  const w = await window.Tesseract.createWorker('fra', 1, { logger: m => { if (m.status === 'recognizing text' && onProgress) onProgress(Math.round(m.progress * 100)); } });
-  try { await w.setParameters({ tessedit_pageseg_mode: '6' }); const { data } = await w.recognize(file); return data.text || ''; } finally { await w.terminate(); }
+  const TH = [170, 150, 190, 0]; let pass = 0; const w = await window.Tesseract.createWorker('fra', 1, { logger: m => { if (m.status === 'recognizing text' && onProgress) onProgress(Math.round((pass + m.progress) / TH.length * 100)); } });
+  try {
+    await w.setParameters({ tessedit_pageseg_mode: '6' });
+    let best = null; const gap = r => (r.total ? Math.abs(r.total - r.sum) : 1e9) - r.items.length / 1000;
+    for (; pass < TH.length; pass++) {                                   // plusieurs réglages de contraste : on garde celui dont la somme tombe juste
+      const t = (await w.recognize(await ticketCanvas(file, TH[pass]))).data.text || '', r = parseTicketText(t);
+      if (!best || gap(r) < best.g) best = { t, g: gap(r) };
+      if (r.items.length && r.total && r.total === r.sum) break;
+    }
+    return best.t;
+  } finally { await w.terminate(); }
 }
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
 async function ticketFromPDF(file) {
