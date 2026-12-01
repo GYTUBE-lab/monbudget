@@ -237,7 +237,7 @@ function transferTarget(label, accId) {
 }
 /* Retrouve un côté de virement déjà saisi (à la main, ou par l'import de l'autre compte) */
 function findTransferLeg(accId, type, amount, date, used = new Set()) {
-  return state.transactions.filter(t => t.treatment === 'transfer' && t.account === accId && t.type === type && t.amount === amount && !t.bankLabel && !used.has(t.id) && Math.abs(new Date(t.date) - new Date(date)) <= 6 * 864e5)
+  return state.transactions.filter(t => t.treatment === 'transfer' && t.account === accId && t.type === type && t.amount === amount && !t.bankLabel && !t.importId && !used.has(t.id) && Math.abs(new Date(t.date) - new Date(date)) <= 6 * 864e5)
     .sort((a, b) => Math.abs(new Date(a.date) - new Date(date)) - Math.abs(new Date(b.date) - new Date(date)))[0] || null;
 }
 /* Transforme une opération (ex. importée) en virement entre mes comptes */
@@ -767,6 +767,13 @@ function csvDate(v) {
   m = v.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[1] + '-' + m[2] + '-' + m[3];
   return '';
 }
+/* Reconnaît la banque d'après les colonnes du fichier (ex. Revolut) et retrouve le compte correspondant */
+function csvBankGuess(text) {
+  const head = norm(String(text).split(/\r?\n/).slice(0, 3).join(' '));
+  if (/started date/.test(head) && /completed date/.test(head) && /product/.test(head)) return 'revolut';
+  return '';
+}
+const accountForBank = bank => bank ? activeAccounts().find(a => norm(a.bank + ' ' + a.name).includes(bank)) || null : null;
 function analyseCSV(text, accId) {
   const rows = parseCSV(text);
   const find = (hdr, words) => hdr.findIndex(h => words.some(w => norm(h).includes(w)));
@@ -848,7 +855,7 @@ function commitImport(name, accId, items) {
       else { const t = confirmDue(d, it.amount, it.date); const all = t.transferId ? state.transactions.filter(x => x.transferId === t.transferId) : [t]; all.forEach(x => { x.importId = batch.id; batch.ids.push(x.id); }); }
       continue;
     }
-    if (it.leg) { batch.restore.push(JSON.parse(JSON.stringify(it.leg))); it.leg.bankLabel = it.label; it.leg.date = it.date; continue; }
+    if (it.leg) { if (!state.checks?.[it.leg.id]) { (state.checks ||= {})[it.leg.id] = today(); batch.checked.push(it.leg.id); } continue; }  // virement déjà saisi : gardé tel quel, seulement pointé
     if (it.transferAcc) {
       const ts = it.type === 'expense' ? createTransfer(accId, it.transferAcc, it.date, it.amount, it.label) : createTransfer(it.transferAcc, accId, it.date, it.amount, it.label);
       ts.forEach(x => { x.importId = batch.id; batch.ids.push(x.id); if (x.account === accId) x.bankLabel = it.label; });
