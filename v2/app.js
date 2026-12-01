@@ -781,7 +781,10 @@ function analyseCSV(text, accId) {
   for (let i = 0; i < Math.min(rows.length, 30); i++) { const h = rows[i].map(norm); if (h.some(c => c.includes('date')) && h.some(c => /montant|debit|credit|amount|somme/.test(c))) { hi = i; hdr = rows[i]; break; } }
   if (hi < 0) throw Error('Colonnes non reconnues. Il faut au moins une colonne « Date » et une colonne « Montant », ou « Débit » et « Crédit ».');
   const cDate = (() => { const p = hdr.findIndex(h => /^date( de l.?operation| operation)?$/.test(norm(h))); return p >= 0 ? p : find(hdr, ['date']); })();
-  const cLabel = find(hdr, ['libelle', 'description', 'beneficiaire', 'intitule', 'detail', 'operation', 'nature']);
+  /* Colonne du libellé : jamais une colonne de date ni de référence (ex. « Date de l'opération ») */
+  const okLbl = h => !/date|reference|\bref\b|montant|categorie/.test(norm(h));
+  const cLabel = (() => { for (const w of ['libelle', 'intitule', 'description', 'type de l', 'type d operation', 'operation', 'beneficiaire', 'nature', 'detail']) { const i = hdr.findIndex(h => okLbl(h) && norm(h).replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').includes(w)); if (i >= 0) return i; } return -1; })();
+  const cDetails = hdr.map((h, i) => i).filter(i => i !== cLabel && /detail|commentaire|complement/.test(norm(hdr[i])));
   const cAmount = hdr.findIndex(h => /^(montant|amount|somme)/.test(norm(h)) && !/devise|currency/.test(norm(h)));
   const cDebit = find(hdr, ['debit']), cCredit = find(hdr, ['credit']);
   const cState = find(hdr, ['etat', 'state', 'statut']), cCur = find(hdr, ['devise', 'currency']);
@@ -799,10 +802,11 @@ function analyseCSV(text, accId) {
     const label = (cLabel >= 0 ? r[cLabel] : '').replace(/\s+/g, ' ').trim() || 'Opération importée';
     const type = v > 0 ? 'income' : 'expense', amount = Math.abs(v);
     const dup = state.transactions.some(t => t.account === accId && t.date === date && t.amount === amount && t.type === type && (norm(t.label) === norm(label) || norm(t.bankLabel || '') === norm(label)));
-    const g = guessCategory(label, type, amount);
+    const det = cDetails.map(i => (r[i] || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' · ');
+    const g = guessCategory(label, type, amount) || (det ? guessCategory(label + ' ' + det, type, amount) : null);
     const bankCat = cCat >= 0 ? (r[cCat] || '').trim() : '';
     const known = bankCat && state.categories.find(c => norm(c.name) === norm(bankCat));
-    items.push({ date, label, type, amount, dup, category: g?.category || known?.name || TODO_CAT, subcategory: g?.subcategory || '', note: !g && bankCat && !known ? 'Catégorie banque : ' + bankCat : '' });
+    items.push({ date, label, type, amount, dup, category: g?.category || known?.name || TODO_CAT, subcategory: g?.subcategory || '', note: [det ? 'Détail : ' + det : '', !g && bankCat && !known ? 'Catégorie banque : ' + bankCat : ''].filter(Boolean).join(' · ') });
   }
   /* Déjà saisie à la main (ou échéance cochée) : même compte, même montant, date proche (±4 j), libellé libre.
      L'opération existante n'est pas modifiée ; la ligne de la banque est simplement ignorée. */
