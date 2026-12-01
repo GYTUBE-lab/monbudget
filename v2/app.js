@@ -490,6 +490,13 @@ function nextIncome(acc = '', from = today()) {
   }
   return null;
 }
+/* Revenu principal à venir : le plus gros revenu prévu dans les 40 prochains jours (ex. la pension de fin de mois) */
+function mainIncome(acc = '', from = today()) {
+  const lim = new Date(new Date(from + 'T12:00:00').getTime() + 40 * 864e5).toISOString().slice(0, 10); let best = null;
+  for (let m = from.slice(0, 7), i = 0; i < 3; i++, m = addMonths(m, 1))
+    for (const d of dueList(m, acc)) if (d.type === 'income' && d.date > from && d.date <= lim && (!acc || d.account === acc) && (!best || d.amount > best.amount || (d.amount === best.amount && d.date < best.date))) best = d;
+  return best;
+}
 /* Revenus / dépenses encore prévus (pas encore passés) qui comptent pour le budget du mois */
 function monthPlanned(month, group = 'all', acc = '') {
   const r = { income: 0, expense: 0 };
