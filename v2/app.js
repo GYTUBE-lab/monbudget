@@ -443,12 +443,14 @@ function doneList(month, acc = '') {
   return state.transactions.filter(t => t.recurringId && !isPlanned(t) && (t.recurringDate || t.date).startsWith(month) && (!acc || t.account === acc)).sort((a, b) => a.date.localeCompare(b.date));
 }
 /* Débits de carte différée tombant dans le mois */
+/* Montant d'un achat carte différée dans le débit (un remboursement sur la carte vient en déduction) */
+const defAmt = t => t.type === 'income' ? -t.amount : t.amount;
 function cardDues(month, acc = '') {
   const map = new Map();
   for (const t of state.transactions) {
     if (t.payment !== 'deferred' || isPlanned(t) || !t.dueDate?.startsWith(month) || (acc && t.account !== acc)) continue;
     const k = t.account + '|' + t.dueDate; const e = map.get(k) || { account: t.account, date: t.dueDate, amount: 0, count: 0 };
-    e.amount += t.amount; e.count++; map.set(k, e);
+    e.amount += defAmt(t); e.count++; map.set(k, e);
   }
   return [...map.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -774,7 +776,7 @@ function csvBankGuess(text) {
   return '';
 }
 const accountForBank = bank => bank ? activeAccounts().find(a => norm(a.bank + ' ' + a.name).includes(bank)) || null : null;
-function analyseCSV(text, accId) {
+function analyseCSV(text, accId, opt = {}) {
   const rows = parseCSV(text);
   const find = (hdr, words) => hdr.findIndex(h => words.some(w => norm(h).includes(w)));
   let hi = -1, hdr = [];
@@ -832,7 +834,7 @@ function analyseCSV(text, accId) {
   /* Virements entre mes comptes : déjà saisis (à la main ou import de l'autre compte), ou reconnus par les mots du compte */
   const usedLegs = new Set();
   for (const it of items) {
-    if (it.dup || it.manual || it.due) continue;
+    if (opt.card || it.dup || it.manual || it.due) continue;                            // relevé de carte : pas de virements
     const leg = findTransferLeg(accId, it.type, it.amount, it.date, usedLegs);
     const other = leg && state.transactions.find(x => x.transferId === leg.transferId && x.id !== leg.id);
     if (leg) { usedLegs.add(leg.id); it.leg = leg; it.category = SYSTEM.transfer; it.transferAcc = other?.account || ''; continue; }
@@ -840,15 +842,15 @@ function analyseCSV(text, accId) {
     if (to) { it.transferAcc = to; it.category = SYSTEM.transfer; it.subcategory = ''; }
   }
   /* Repère le débit global de la carte différée (déjà compté via les achats) */
-  if (isDeferredAcc(acc)) for (const it of items) {
+  if (!opt.card && isDeferredAcc(acc)) for (const it of items) {
     if (it.type !== 'expense' || it.dup || it.manual || it.due || it.transferAcc || it.leg) continue;
     const near = cardDues(it.date.slice(0, 7), accId).concat(cardDues(addMonths(it.date.slice(0, 7), -1), accId)).find(d => Math.abs(d.amount - it.amount) <= 1 && Math.abs(new Date(d.date) - new Date(it.date)) <= 8 * 864e5);
     if (near) { it.settlement = true; it.category = SYSTEM.settlement; it.note = 'Débit global de la carte (' + near.count + ' achats déjà saisis)'; }
   }
   return { items, skipped };
 }
-function commitImport(name, accId, items) {
-  const batch = { id: uid(), name, account: accId, ids: [], restore: [], checked: [], at: new Date().toISOString() };
+function commitImport(name, accId, items, opt = {}) {
+  const batch = { id: uid(), name, account: accId, card: !!opt.card, ids: [], restore: [], checked: [], at: new Date().toISOString() };
   for (const it of items) {
     if (it.manual && !state.checks?.[it.manual.id]) { (state.checks ||= {})[it.manual.id] = today(); batch.checked.push(it.manual.id); }
     if (it.dup || it.manual) continue;
@@ -866,6 +868,7 @@ function commitImport(name, accId, items) {
       continue;
     }
     const t = { id: uid(), account: accId, type: it.type, date: it.date, amount: it.amount, label: it.label, category: it.category, payment: it.type === 'income' ? 'transfer' : 'directDebit', importId: batch.id, _at: Date.now() };
+    if (opt.card) { t.payment = 'deferred'; t.dueDate = dueDateFor(accountById(accId), it.date); }   // ligne du relevé de carte : achat débité le 10 suivant
     if (it.subcategory) t.subcategory = it.subcategory;
     if (it.note) t.note = it.note;
     if (it.settlement) t.treatment = 'settlement';
