@@ -1256,7 +1256,7 @@ function accountFields(a, inline = false) {
 }
 function accountForm(a) {
   const isEdit = !!a; const n = a ? state.transactions.filter(t => t.account === a.id).length : 0;
-  const body = accountFields(a || {}) + (isEdit ? `<p class="tiny" style="margin:0">${n} opération${n > 1 ? 's' : ''} sur ce compte. Le solde de départ est le solde réel à la date indiquée ; les opérations suivantes s’y ajoutent.</p>
+  const body = accountFields(a || {}) + (isEdit ? `<p class="tiny" style="margin:0">${n} opération${n > 1 ? 's' : ''} sur ce compte. Solde de départ : le solde de votre relevé <b>la veille</b> de cette date (avant les opérations de ce jour) ; les opérations de cette date et des suivantes s’y ajoutent.</p>
    <label class="toggle"><input type="checkbox" name="isDefault" ${state.settings.defaultAccount === a.id ? 'checked' : ''}> Compte proposé par défaut pour les nouvelles opérations</label>
    <div class="split" style="display:flex;flex-direction:column;gap:10px"><button type="button" class="btn ghost" data-act="archive">${a.archived ? 'Réactiver le compte' : 'Archiver · compte clôturé'}</button><p class="tiny" style="margin:-4px 0 0;text-align:center">Il disparaît des choix ; son historique reste dans les bilans.</p><button type="button" class="btn danger" data-act="delete">Supprimer le compte…</button></div>` : '');
   openSheet(isEdit ? 'Modifier le compte' : 'Nouveau compte', body, `<button class="btn full" data-act="save">Enregistrer</button>`, {
