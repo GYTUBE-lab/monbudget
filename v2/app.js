@@ -890,10 +890,12 @@ function purgeCandidates(o) {
   for (const t of base) if (t.transferId) for (const x of state.transactions) if (x.transferId === t.transferId) ids.add(x.id);
   return state.transactions.filter(t => ids.has(t.id));
 }
-function purgeTx(list) {
+function purgeTx(list, session = '') {
   const ids = new Set(list.map(t => t.id)), chk = {};
   for (const id of ids) if (state.checks?.[id]) { chk[id] = state.checks[id]; delete state.checks[id]; }
-  const undo = { at: new Date().toISOString(), txs: JSON.parse(JSON.stringify(list)), chk };
+  let prev = null; if (session) try { prev = JSON.parse(localStorage.getItem(KEY + '-purge') || 'null'); } catch { }
+  const same = prev && prev.session === session;                                       // suppressions d'une même séance : annulables ensemble
+  const undo = { at: new Date().toISOString(), session, txs: [...(same ? prev.txs : []), ...JSON.parse(JSON.stringify(list))], chk: { ...(same ? prev.chk : {}), ...chk } };
   try { localStorage.setItem(KEY + '-purge', JSON.stringify(undo)); } catch { }
   state.transactions = state.transactions.filter(t => !ids.has(t.id));
   return ids.size;
