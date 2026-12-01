@@ -141,6 +141,24 @@ function rulesSheet() {
     'rule-apply': () => { let n = 0; for (const t of todoTx()) { const r = ruleFor(t.label, t.type, t.amount); if (r && !t.splits?.length) { t.category = r.category; t.subcategory = r.subcategory || ''; n++; } } save(); render(); rulesSheet(); toast(n ? n + ' opération(s) classée(s)' : 'Aucune ne correspond à une règle'); }
   });
 }
+function storesSheet() {
+  const L = [...(state.stores || [])].sort((a, b) => a.name.localeCompare(b.name));
+  const body = `<p class="small" style="margin:0">Une enseigne s’affiche après la sous-catégorie (Achats › Achat en ligne › <b>Amazon</b>). Elle est reconnue d’après les mots du relevé. Vos enseignes restent privées (vos données, votre Google Drive).</p>`
+    + (L.length ? `<div class="card list" style="padding:0 14px">${L.map(st => `<button type="button" class="row-item" data-act="store-edit" data-id="${esc(st.id)}"><span class="ico">${ic('card', 18)}</span><span class="grow"><span class="t" style="display:block">${esc(st.name)}</span><span class="s" style="display:block">${esc(st.words || '—')}</span></span>${ic('r', 16)}</button>`).join('')}</div>` : '<p class="empty">Aucune enseigne ajoutée pour l’instant.</p>')
+    + `<details class="more"><summary>Reconnues d’office (${STORES.length}) ${ic('down', 18)}</summary><p class="tiny" style="margin:6px 0 0">${STORES.map(x => esc(x[0])).join(' · ')}</p></details>`;
+  openSheet('Enseignes', body, `<button class="btn full" data-act="store-new">${ic('plus', 18)} Ajouter une enseigne</button>`, {
+    'store-edit': b => storeForm(state.stores.find(x => x.id === b.dataset.id)), 'store-new': () => storeForm(null)
+  });
+}
+function storeForm(st) {
+  const body = `<label class="f">Nom de l’enseigne<input name="name" value="${esc(st?.name || '')}" placeholder="Ex. Vinted, Boulangerie Martin"></label>
+  <label class="f">Mots du relevé <span class="tiny" style="font-weight:500">· séparés par des virgules</span><input name="words" value="${esc(st?.words || '')}" placeholder="Ex. VINTED, VNTD"></label>
+  <p class="tiny" style="margin:0">Une opération dont le libellé ou le détail contient l’un de ces mots affichera cette enseigne. Vos opérations ne sont pas modifiées.</p>`;
+  openSheet(st ? 'Modifier l’enseigne' : 'Nouvelle enseigne', body, (st ? `<button class="btn danger" data-act="del" aria-label="Supprimer">${ic('trash', 18)}</button>` : '') + `<button class="btn full" data-act="save">Enregistrer</button>`, {
+    save: () => { const e = sf().elements, name = e.name.value.trim(); if (!name) return alert('Indiquez le nom de l’enseigne.'); if (!e.words.value.trim()) return alert('Indiquez au moins un mot du relevé.'); state.stores ||= []; const other = state.stores.find(x => x !== st && norm(x.name) === norm(name)); if (other) { other.words = [other.words, e.words.value.trim()].filter(Boolean).join(', '); if (st) state.stores = state.stores.filter(x => x !== st); } else if (st) Object.assign(st, { name, words: e.words.value.trim() }); else state.stores.push({ id: uid(), name, words: e.words.value.trim() }); save(); render(); storesSheet(); toast('Enseigne enregistrée'); },
+    del: () => { if (!confirm('Supprimer l’enseigne « ' + st.name + ' » ?\nVos opérations ne sont pas modifiées.')) return; state.stores = state.stores.filter(x => x !== st); save(); render(); storesSheet(); }
+  });
+}
 function ruleForm(r) {
   const R = r ? { ...r } : { match: '', category: '', subcategory: '', type: 'expense' };
   const drawCat = () => { $('#ruleCat').innerHTML = R.category ? `${cico(R.category)}<span class="grow"><span class="t">${esc(R.category)}</span><span class="s">${esc(R.subcategory || 'Toute la catégorie')}</span></span><span class="link">Changer</span>` : `${cico(TODO_CAT)}<span class="grow"><span class="t">Choisir la catégorie</span></span>`; };
@@ -459,7 +477,7 @@ const PAGES = {
   cats() {
     const groups = Object.fromEntries(groupsList().map(g => [g.id, g.name]));
     let h = subTop('Catégories') + '<main>';
-    h += `<button class="btn full" data-act="profile">${I(CI.baby, 18)} Adapter à mon profil (salaire, RSA, location…)</button><div class="grid2"><button class="btn ghost" data-act="rules">${I(CI.bolt, 18)} Règles (${(state.rules || []).length})</button><button class="btn ghost" data-act="merge">${I(CI.dots, 18)} Regrouper</button></div>`;
+    h += `<button class="btn full" data-act="profile">${I(CI.baby, 18)} Adapter à mon profil (salaire, RSA, location…)</button><div class="grid2"><button class="btn ghost" data-act="rules">${I(CI.bolt, 18)} Règles (${(state.rules || []).length})</button><button class="btn ghost" data-act="stores">${ic('card', 18)} Enseignes (${(state.stores || []).length})</button><button class="btn ghost" data-act="merge">${I(CI.dots, 18)} Regrouper</button></div>`;
     try { if (localStorage.getItem(KEY + '-before-merge')) h += `<button class="btn ghost full" data-act="merge-undo">Annuler le dernier regroupement</button>`; } catch {}
     h += `<p class="small" style="margin:0">Un <b>groupe</b> rassemble des catégories (ex. Vie courante, Bungalow, Ventes). Un groupe « suivi à part » a son propre onglet sur l’accueil et n’entre pas dans « Personnel ».</p><button class="btn ghost full" data-act="groups">Gérer les groupes (${groupsList().length})</button>`;
     for (const [g, l] of Object.entries(groups)) {
@@ -661,7 +679,7 @@ function txForm(type, opts = {}) {
   <div class="grid2">${dateField('date', date, 'date', 'Date')}<label class="f">Compte<select name="account">${accOptions(acc)}</select></label></div>
   <div class="qdates" role="group" aria-label="Date rapide">${[['0', 'Aujourd’hui'], ['1', 'Hier'], ['2', 'Avant-hier']].map(([k, l]) => `<button type="button" class="chip" data-act="qdate" data-d="${k}">${l}</button>`).join('')}</div>
   <details class="more" ${isEdit || opts.open ? 'open' : ''}><summary><span><span id="whenWhere">Note, plus d’options</span></span>${ic('down', 18)}</summary><div>
-   <label class="f">Enseigne <span class="tiny" style="font-weight:500">· facultatif, ex. Amazon, Cdiscount, Leclerc</span><input name="store" list="storeList" value="${esc(t?.store || '')}" placeholder="${esc(t ? storeGuess(t) || 'Déduite du libellé' : 'Déduite du libellé')}"></label><datalist id="storeList">${[...new Set([...state.transactions.map(x => x.store).filter(Boolean), ...STORES.map(x => x[0])])].map(n => `<option value="${esc(n)}">`).join('')}</datalist>
+   <label class="f">Enseigne <span class="tiny" style="font-weight:500">· facultatif, ex. Amazon, Cdiscount, Leclerc</span><input name="store" list="storeList" value="${esc(t?.store || '')}" placeholder="${esc(t ? storeGuess(t) || 'Déduite du libellé' : 'Déduite du libellé')}"></label><label class="toggle" id="storeLearn" style="display:none"><input type="checkbox" name="storeLearn"> <span>Toujours reconnaître « <b id="slw"></b> » comme <b id="sln"></b></span></label><datalist id="storeList">${[...new Set([...(state.stores || []).map(x => x.name), ...state.transactions.map(x => x.store).filter(Boolean), ...STORES.map(x => x[0])])].map(n => `<option value="${esc(n)}">`).join('')}</datalist>
    <label class="f">Note<input name="note" value="${esc(t?.note || '')}" placeholder="Facultatif"></label>
    <label class="toggle"><input type="checkbox" name="nextMonth" ${t?.budgetMonth && t.budgetMonth > t.date.slice(0, 7) ? 'checked' : ''}> Compter dans le budget du mois suivant</label>
    <label class="toggle"><input type="checkbox" name="planned" ${t && isPlanned(t) ? 'checked' : ''}> Prévue : pas encore passée sur le compte</label>
@@ -862,6 +880,7 @@ function txForm(type, opts = {}) {
       try {
         if (sf().elements.buys?.checked) return saveBuys();
         if (sf().elements.nx?.checked) return saveNx();
+        if (sf().elements.storeLearn?.checked) learnStore(sf().elements.store.value, storeLearnWord(sf().elements.label.value, sf().elements.note.value));
         const e = sf().elements;
         if (!e.category.value) { const g = guessCategory(e.label.value, type); e.category.value = g?.category || 'Autres'; }
         const f = { id: t?.id, type, gross: e.gross && $('#rentBox').style.display !== 'none' ? e.gross.value : '', account: e.account.value, date: e.date.value, amount: e.amount.value, label: e.label.value, category: e.category.value, subcategory: e.subcategory.value, note: e.note.value, store: (e.store?.value || '').trim(), payment: getPressed('pay'), dueDate: getPressed('pay') === 'card' && e.dueSel ? e.dueSel.value : '', planned: e.planned.checked, budgetMonth: e.nextMonth.checked ? addMonths(e.date.value.slice(0, 7), 1) : '' };
@@ -898,8 +917,12 @@ function txForm(type, opts = {}) {
     if (e.split) e.split.checked = !!d.splitOn; if (e.buys) e.buys.checked = !!d.buysOn;
     if (d.buysOn) { const dt = sf().querySelector('details.more'); if (dt) dt.open = true; }
     sf().dataset.dirty = '1'; }
+  const drawStoreLearn = () => { const box = $('#storeLearn'); if (!box) return; const e = sf().elements, st = (e.store?.value || '').trim(), w = storeLearnWord(e.label.value, e.note.value), cur = storeGuess({ label: e.label.value, note: e.note.value });
+    const on = !!(st && w && norm(cur) !== norm(st)); box.style.display = on ? '' : 'none'; if (on) { $('#slw').textContent = w; $('#sln').textContent = st; } else e.storeLearn.checked = false; };
   sheet.inputs = {
-    label: () => { if (!t && !F.touchedCat) { const g = guessCategory(val('label'), type, parseAmount(val('amount')) || 0); if (g && g.category !== val('category')) { sf().elements.category.value = g.category; sf().elements.subcategory.value = g.subcategory; $('#guessNote').textContent = g.rule ? '· règle automatique' : g.sameAmount ? '· même libellé et même montant qu’avant' : '· devinée d’après « ' + val('label') + ' »'; drawCats(); } else drawRule(); } else drawRule(); },
+    store: () => drawStoreLearn(),
+    note: () => drawStoreLearn(),
+    label: () => { drawStoreLearn(); if (!t && !F.touchedCat) { const g = guessCategory(val('label'), type, parseAmount(val('amount')) || 0); if (g && g.category !== val('category')) { sf().elements.category.value = g.category; sf().elements.subcategory.value = g.subcategory; $('#guessNote').textContent = g.rule ? '· règle automatique' : g.sameAmount ? '· même libellé et même montant qu’avant' : '· devinée d’après « ' + val('label') + ' »'; drawCats(); } else drawRule(); } else drawRule(); },
     gross: () => drawRent(),
     nxPer: () => updNx(),
     nxOther: el => { const k = Number(el.value); if (k >= 2 && k <= 120) { F.nx = k; sf().querySelectorAll('[data-group=nxm]').forEach(x => x.setAttribute('aria-pressed', 'false')); updNx(); } },
@@ -1472,6 +1495,7 @@ function act(name, b) {
     case 'ops-filter': ui.ops = b.dataset.f; render(); break;
     case 'card-point': ui.cardPoint = !ui.cardPoint; ui.undoDel = null; render(); break;
     case 'store-search': ui.tab = 'ops'; ui.page = null; ui.q = b.dataset.q; ui.ops = 'all'; render(); break;
+    case 'stores': storesSheet(); break;
     case 'purge': purgeSheet(); break;
     case 'purge-undo': { if (!confirm('Remettre les opérations effacées lors du dernier effacement ?')) break; const n = undoPurge(); save(); render(); toast(n + ' opération(s) remise(s)'); break; }
     case 'point-mode': ui.point = !ui.point; ui.undoDel = null; if (!ui.point && ui.ops === 'unchecked') ui.ops = 'all'; render(); break;

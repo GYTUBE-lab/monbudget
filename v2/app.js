@@ -166,6 +166,7 @@ function validate(s) {
   if (Array.isArray(s.categories) && !s.categories.some(c => c.name === OFF_CAT)) s.categories.push({ name: OFF_CAT, group: 'perso', kind: 'both', subs: ['Avance / prêt à un proche', 'Remboursement d’un proche', 'Achat pour quelqu’un', 'Correction'], hidden: false });
   if (!Array.isArray(s.rules)) s.rules = [];
   if (!Array.isArray(s.loans)) s.loans = [];
+  if (!Array.isArray(s.stores)) s.stores = [];
   if (!s.checks || typeof s.checks !== 'object' || Array.isArray(s.checks)) s.checks = {};
   if (!s.groups.some(g => g.id === 'perso')) s.groups.unshift({ id: 'perso', name: 'Vie courante', tab: false });
   s.budgets ||= {}; s.settings ||= {}; s.settings.bungalowRates ||= { Airbnb: 15, Booking: 17 };
@@ -624,7 +625,23 @@ const STORES = [['Amazon', /amazon|amzn/], ['Cdiscount', /cdiscount/], ['Microso
   ['TotalEnergies', /\btotal\b|totalenergies/], ['Esso', /\besso\b/], ['BP', /\bbp\b/], ['Shell', /\bshell\b/],
   ['Netflix', /netflix/], ['Spotify', /spotify/], ['Deezer', /deezer|dezzer/], ['Disney+', /disney/], ['Canal+', /canal ?\+|canalplus/],
   ['Orange', /\borange\b/], ['SFR', /\bsfr\b/], ['Free', /\bfree mobile|\bfree\b/], ['Bouygues', /bouygues/], ['EDF', /\bedf\b/], ['Engie', /engie/], ['Oney', /\boney\b/], ['Cofidis', /cofidis/]];
-function storeGuess(t) { const n = ' ' + norm((t.label || '') + ' ' + (t.note || '')) + ' '; for (const [name, re] of STORES) if (re.test(n)) return name; return ''; }
+/* Vos enseignes (privées, dans vos données) : nom + mots du relevé, reconnues avant la liste fournie */
+const storeWords = st => String(st.words || '').split(',').map(w => norm(w).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
+function storeGuess(t) {
+  const n = ' ' + norm((t.label || '') + ' ' + (t.note || '')).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ') + ' ';
+  for (const st of state.stores || []) for (const w of storeWords(st)) if (n.includes(' ' + w + ' ')) return st.name;
+  const n2 = ' ' + norm((t.label || '') + ' ' + (t.note || '')) + ' ';
+  for (const [name, re] of STORES) if (re.test(n2)) return name; return '';
+}
+/* Mot à retenir pour une opération : le libellé sans les mots bancaires, sinon le détail du relevé */
+function storeLearnWord(label, note) { const k = ruleWords(label); if (k) return k.toUpperCase(); const d = String(note || '').match(/D[ée]tail\s*:\s*([^·]+)/i); return d ? (ruleWords(d[1]) || '').toUpperCase() : ''; }
+function learnStore(name, word) {
+  name = String(name || '').trim(); word = String(word || '').trim(); if (!name || !word) return null;
+  state.stores ||= []; let st = state.stores.find(x => norm(x.name) === norm(name));
+  if (!st) { st = { id: uid(), name, words: '' }; state.stores.push(st); }
+  if (!storeWords(st).includes(norm(word).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim())) st.words = [st.words, word].filter(Boolean).join(', ');
+  return st;
+}
 const storeOf = t => t.store || storeGuess(t);
 
 /* ---------- Lecture d'un ticket de caisse (texte, PDF ou image lus sur l'appareil) ----------
