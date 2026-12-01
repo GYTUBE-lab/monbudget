@@ -464,6 +464,8 @@ const PAGES = {
     h += `<button class="row-item" data-act="export-csv"><span class="ico">${ic('dl', 20)}</span><span class="grow"><span class="t" style="display:block">Exporter les opérations (CSV)</span><span class="s" style="display:block">Pour un tableur</span></span></button>`;
     if (v1) h += `<button class="row-item" data-act="copy-v1"><span class="ico w">${ic('transfer', 20)}</span><span class="grow"><span class="t" style="display:block">Recopier les données de la version actuelle</span><span class="s" style="display:block">${v1.transactions.length} opérations sur cet appareil · remplace les données actuelles</span></span></button>`;
     h += `<button class="row-item" data-act="history"><span class="ico">${ic('clock', 20)}</span><span class="grow"><span class="t" style="display:block">Historique automatique</span><span class="s" style="display:block">Revenir à un des 5 derniers états</span></span></button></section>`;
+    let pu = null; try { pu = JSON.parse(localStorage.getItem(KEY + '-purge') || 'null'); } catch { }
+    h += `<section class="card list"><button class="row-item" data-act="purge"><span class="ico">${ic('trash', 20)}</span><span class="grow"><span class="t" style="display:block">Effacer des opérations…</span><span class="s" style="display:block">Par exemple les saisies à la main, pour repartir des opérations importées. Catégories, règles, comptes et échéances sont gardés.</span></span></button>${pu ? `<button class="row-item" data-act="purge-undo"><span class="ico w">${ic('clock', 20)}</span><span class="grow"><span class="t" style="display:block">Annuler le dernier effacement</span><span class="s" style="display:block">${pu.txs.length} opération${pu.txs.length > 1 ? 's' : ''} effacée${pu.txs.length > 1 ? 's' : ''} le ${new Date(pu.at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })} : les remettre</span></span></button>` : ''}</section>`;
     return h + `<button class="btn danger full" data-act="reset">Effacer toutes les données de cet appareil…</button></main>`;
   },
   help() {
@@ -1057,6 +1059,26 @@ function loanForm(l) {
   if (!split) { const upd = () => { $('#newSched').style.display = sf().elements.sched.value && !isEdit ? 'none' : ''; }; sheet.changes = { any: upd }; upd(); }
 }
 
+function purgeSheet() {
+  const ck = (n, l, d) => `<label class="toggle"><input type="checkbox" name="${n}" checked> <span>${l}${d ? ` <span class="tiny">· ${d}</span>` : ''}</span></label>`;
+  const body = `<p class="small" style="margin:0">Choisissez les opérations à effacer. <b>Catégories, sous-catégories, règles de classement, comptes, échéances, prêts et budgets ne sont jamais touchés.</b></p>
+  <fieldset><legend>Quoi</legend><div class="seg light">${[['manual', 'Saisies à la main'], ['imported', 'Importées'], ['all', 'Toutes']].map(([v, l], i) => `<button type="button" data-group="pwhat" data-v="${v}" aria-pressed="${i === 0}">${l}</button>`).join('')}</div></fieldset>
+  <label class="f">Compte<select name="acc">${accOptions('', true)}</select></label>
+  <div class="grid2">${dateField('from', '', 'date', 'Du', true)}${dateField('to', '', 'date', 'Au', true)}</div>
+  <fieldset><legend>Garder</legend><div style="display:flex;flex-direction:column;gap:2px">${ck('keepDeferred', 'Achats carte à débit différé', 'le relevé ne montre que le débit global')}${ck('keepTransfer', 'Virements entre mes comptes')}${ck('keepChecked', 'Opérations pointées ✓')}${ck('keepTicket', 'Opérations avec ticket ou achats détaillés')}${ck('keepPlanned', 'Opérations prévues (pas encore passées)')}</div></fieldset>
+  <div id="purgePrev"></div>`;
+  const opts = () => { const e = sf().elements; return { what: getPressed('pwhat') || 'manual', acc: e.acc.value, from: e.from.value, to: e.to.value, keepDeferred: e.keepDeferred.checked, keepTransfer: e.keepTransfer.checked, keepChecked: e.keepChecked.checked, keepTicket: e.keepTicket.checked, keepPlanned: e.keepPlanned.checked }; };
+  const upd = () => {
+    const L = purgeCandidates(opts()).sort((a, b) => b.date.localeCompare(a.date)), sum = L.reduce((a, t) => a + (t.treatment === 'transfer' ? 0 : t.type === 'income' ? t.amount : -t.amount), 0);
+    $('#purgePrev').innerHTML = L.length ? `<div class="alert" style="display:block"><b>${L.length} opération${L.length > 1 ? 's' : ''} ser${L.length > 1 ? 'ont' : 'a'} effacée${L.length > 1 ? 's' : ''}</b> · solde ${sum >= 0 ? '+' : '−'}${money(Math.abs(sum))}${L.some(t => t.transferId) ? ' · les virements partent avec leurs deux côtés' : ''}</div><div class="card list" style="padding:0;max-height:260px;overflow:auto">${L.slice(0, 60).map(t => `<div class="row-item" style="cursor:default"><span class="grow"><span class="t" style="display:block">${esc(t.label)}</span><span class="s" style="display:block">${dateFR(t.date)} · ${esc(accName(t.account))}${t.importId ? ' · importée' : ' · saisie'}</span></span><span class="amt ${amtCls(t)}">${t.type === 'income' ? '+' : '−'}${money(t.amount)}</span></div>`).join('')}${L.length > 60 ? `<p class="tiny" style="padding:8px 12px;margin:0">… et ${L.length - 60} autres</p>` : ''}</div>` : '<p class="empty">Aucune opération ne correspond.</p>';
+    const b = document.querySelector('#sheet [data-act=save]'); if (b) { b.disabled = !L.length; b.textContent = L.length ? 'Effacer ' + L.length + ' opération' + (L.length > 1 ? 's' : '') : 'Rien à effacer'; }
+  };
+  openSheet('Effacer des opérations', body, `<button class="btn danger full" data-act="save">Effacer</button>`, {
+    save: () => { const L = purgeCandidates(opts()); if (!L.length) return; if (!confirm('Effacer ' + L.length + ' opération(s) ?\\nVous pourrez les remettre avec « Annuler le dernier effacement » (Plus › Sauvegardes).')) return; const n = purgeTx(L); save(); closeSheet(); render(); toast(n + ' opération(s) effacée(s) · annulable dans Sauvegardes'); }
+  });
+  sheet.changes = { any: upd }; sheet.afterPress = upd; upd();
+}
+
 function transferForm() {
   const accs = activeAccounts(); if (accs.length < 2) { alert('Il faut au moins deux comptes. Ajoutez-en un dans Plus › Mes comptes.'); return; }
   openSheet('Virement entre mes comptes', `<div class="grid2"><label class="f">Depuis<select name="from">${accOptions(formAcc())}</select></label><label class="f">Vers<select name="to">${accOptions(accs.find(a => a.id !== defaultAccountId())?.id)}</select></label></div><label class="f">Montant<input name="amount" inputmode="decimal" placeholder="0,00 €" style="font:700 22px Outfit,sans-serif;height:54px"></label><div class="grid2">${dateField('date', today(), 'date', 'Date')}<label class="f">Libellé<input name="label" placeholder="Facultatif"></label></div><label class="toggle"><input type="checkbox" name="auto"> <span><b>Virement automatique</b> <span class="tiny" style="font-weight:500">· revient chaque mois à cette date</span></span></label><p class="tiny" style="margin:0">Un virement entre vos comptes ne compte ni en dépense ni en revenu. À l’import du relevé, il est reconnu et n’est pas compté deux fois.</p>`, `<button class="btn full" data-act="save">Enregistrer le virement</button>`, {
@@ -1426,6 +1448,8 @@ function act(name, b) {
     case 'group': ui.group = b.dataset.g; try { localStorage.setItem(ED.key + '-ui-group', ui.group); } catch {} render(); break;
     case 'bilan-group': ui.bilanGroup = b.dataset.g; render(); break;
     case 'ops-filter': ui.ops = b.dataset.f; render(); break;
+    case 'purge': purgeSheet(); break;
+    case 'purge-undo': { if (!confirm('Remettre les opérations effacées lors du dernier effacement ?')) break; const n = undoPurge(); save(); render(); toast(n + ' opération(s) remise(s)'); break; }
     case 'point-mode': ui.point = !ui.point; ui.undoDel = null; if (!ui.point && ui.ops === 'unchecked') ui.ops = 'all'; render(); break;
     case 'point-del': {
       const t = state.transactions.find(x => x.id === b.dataset.id); if (!t) break;

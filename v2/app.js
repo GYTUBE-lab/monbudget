@@ -870,6 +870,41 @@ function commitImport(name, accId, items) {
   state.imports.unshift(batch); state.imports = state.imports.slice(0, 30);
   return batch;
 }
+/* Effacer des opérations choisies (catégories, règles, comptes, échéances, prêts, budgets ne sont jamais touchés) */
+const hasTicket = t => !!(t.splits?.length || t.groupId);
+function purgeCandidates(o) {
+  const base = state.transactions.filter(t => {
+    if (o.what === 'manual' && t.importId) return false;
+    if (o.what === 'imported' && !t.importId) return false;
+    if (o.acc && t.account !== o.acc) return false;
+    if (o.from && t.date < o.from) return false;
+    if (o.to && t.date > o.to) return false;
+    if (o.keepPlanned && isPlanned(t)) return false;
+    if (o.keepDeferred && (t.payment === 'deferred' || t.treatment === 'settlement')) return false;
+    if (o.keepTransfer && t.treatment === 'transfer') return false;
+    if (o.keepChecked && state.checks?.[t.id]) return false;
+    if (o.keepTicket && hasTicket(t)) return false;
+    return true;
+  });
+  const ids = new Set(base.map(t => t.id));                                          // un virement part avec ses deux côtés
+  for (const t of base) if (t.transferId) for (const x of state.transactions) if (x.transferId === t.transferId) ids.add(x.id);
+  return state.transactions.filter(t => ids.has(t.id));
+}
+function purgeTx(list) {
+  const ids = new Set(list.map(t => t.id)), chk = {};
+  for (const id of ids) if (state.checks?.[id]) { chk[id] = state.checks[id]; delete state.checks[id]; }
+  const undo = { at: new Date().toISOString(), txs: JSON.parse(JSON.stringify(list)), chk };
+  try { localStorage.setItem(KEY + '-purge', JSON.stringify(undo)); } catch { }
+  state.transactions = state.transactions.filter(t => !ids.has(t.id));
+  return ids.size;
+}
+function undoPurge() {
+  let u = null; try { u = JSON.parse(localStorage.getItem(KEY + '-purge') || 'null'); } catch { }
+  if (!u) return 0; const have = new Set(state.transactions.map(t => t.id)); let n = 0;
+  for (const t of u.txs) if (!have.has(t.id)) { state.transactions.push(t); n++; }
+  Object.assign(state.checks ||= {}, u.chk || {}); try { localStorage.removeItem(KEY + '-purge'); } catch { }
+  return n;
+}
 function undoImport(id) {
   const b = state.imports.find(x => x.id === id); if (!b) return 0;
   const ids = new Set(b.ids); const n = state.transactions.filter(t => ids.has(t.id)).length;
