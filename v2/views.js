@@ -215,6 +215,7 @@ function txRow(t, showDate = false) {
   if (t.note && t.treatment !== 'transfer' && t.treatment !== 'settlement') bits.push(esc(t.note));
   if (showAccounts()) bits.push(esc(accName(t.account)));
   if (t.payment === 'deferred') bits.push('carte différée → ' + dateFR(t.dueDate).slice(0, 5));
+  { const st = storeOf(t); if (st && t.treatment !== 'transfer' && t.treatment !== 'settlement') { if (bits.length) bits[0] += ' › <b>' + esc(st) + '</b>'; else bits.push('<b>' + esc(st) + '</b>'); } }
   if (isChecked(t)) bits.unshift('<span class="chk" title="Pointée avec le relevé">✓ pointée</span>');
   return `<button class="row-item" data-act="edit-tx" data-id="${esc(t.id)}">${txIcon(t)}<span class="grow"><span class="t" style="display:block">${esc(t.label)}</span><span class="s" style="display:block">${bits.join(' · ')}</span></span><span class="amt ${amtCls(t)}"${isPlanned(t) ? ' style="opacity:.5"' : ''}>${t.type === 'income' ? '+' : '−'}${money(t.amount)}</span></button>`;
 }
@@ -310,7 +311,7 @@ function opsView() {
   // Que des chiffres (« 24 », « 24,9 ») : recherche par montant — 24 trouve 24,00 € à 24,99 €
   const qa = (ui.q || '').trim().replace(/\s|€/g, '').replace('.', ','), byAmount = /^\d+(,\d{0,2})?$/.test(qa);
   const amtHit = t => { const a = amountInput(t.amount); return qa.includes(',') ? a.startsWith(qa) : a.split(',')[0] === qa; };
-  let list = q ? state.transactions.filter(t => (byAmount ? amtHit(t) : norm(t.label + ' ' + t.category + ' ' + (t.subcategory || '') + ' ' + (t.note || '') + ' ' + amountInput(t.amount)).includes(q)) && (!ui.acc || t.account === ui.acc)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 300) : monthTx(ui.month, ui.acc);
+  let list = q ? state.transactions.filter(t => (byAmount ? amtHit(t) : norm(t.label + ' ' + t.category + ' ' + (t.subcategory || '') + ' ' + (t.note || '') + ' ' + storeOf(t) + ' ' + amountInput(t.amount)).includes(q)) && (!ui.acc || t.account === ui.acc)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 300) : monthTx(ui.month, ui.acc);
   if (ui.ops === 'expense') list = list.filter(t => t.type === 'expense' && t.treatment !== 'transfer');
   if (ui.ops === 'income') list = list.filter(t => t.type === 'income' && t.treatment !== 'transfer');
   if (ui.ops === 'planned') list = list.filter(isPlanned);
@@ -448,6 +449,11 @@ const PAGES = {
     h += `<section class="card" style="padding:4px 16px"><table class="t"><thead><tr><th>Mois</th><th>Revenus</th><th>Dépenses</th><th>Écart</th></tr></thead><tbody>${ms.map((r, i) => r.income || r.expense ? `<tr><td>${esc(MONTHS[i][0].toUpperCase() + MONTHS[i].slice(1))}</td><td>${moneyR(r.income)}</td><td>${moneyR(r.expense)}</td><td class="b">${moneyR(r.income - r.expense)}</td></tr>` : '').join('') || '<tr><td colspan="4" class="small">Aucune opération cette année.</td></tr>'}</tbody></table></section>`;
     const top = Object.entries(cats).sort((a, b) => b[1] - a[1]).slice(0, 10);
     if (top.length) h += `<section class="card list"><div class="head"><h2>Dépenses par catégorie</h2></div>${top.map(([c, v]) => `<div class="row-item"><span class="grow"><span class="t" style="display:block">${esc(c)}</span><span class="bar" style="display:block;margin-top:6px"><i style="width:${v / top[0][1] * 100}%"></i></span></span><span class="amt">${moneyR(v)}</span></div>`).join('')}</section>`;
+    /* Par enseigne : catégorie › sous-catégorie › enseigne */
+    const st = new Map();
+    for (const t of state.transactions) { if (t.type !== 'expense' || t.treatment === 'transfer' || !inBudget(t) || !budgetMonthOf(t).startsWith(String(y)) || (g !== 'all' && groupOf(t.category) !== g)) continue; const n = storeOf(t); if (!n) continue; const k = n + '|' + t.category + '|' + (t.subcategory || ''); const e = st.get(k) || { n, c: t.category, s: t.subcategory || '', v: 0, k: 0 }; e.v += t.amount; e.k++; st.set(k, e); }
+    const stL = [...st.values()].sort((a, b) => b.v - a.v).slice(0, 15);
+    if (stL.length) h += `<section class="card list"><div class="head"><h2>Dépenses par enseigne</h2></div>${stL.map(e => `<button class="row-item" data-act="store-search" data-q="${esc(e.n)}"><span class="grow"><span class="t" style="display:block">${esc(e.n)}</span><span class="s" style="display:block">${esc(e.c)}${e.s ? ' › ' + esc(e.s) : ''} · ${e.k} achat${e.k > 1 ? 's' : ''}</span><span class="bar" style="display:block;margin-top:6px"><i style="width:${e.v / stL[0].v * 100}%"></i></span></span><span class="amt">${moneyR(e.v)}</span></button>`).join('')}</section>`;
     return h + '</main>';
   },
   cats() {
@@ -655,6 +661,7 @@ function txForm(type, opts = {}) {
   <div class="grid2">${dateField('date', date, 'date', 'Date')}<label class="f">Compte<select name="account">${accOptions(acc)}</select></label></div>
   <div class="qdates" role="group" aria-label="Date rapide">${[['0', 'Aujourd’hui'], ['1', 'Hier'], ['2', 'Avant-hier']].map(([k, l]) => `<button type="button" class="chip" data-act="qdate" data-d="${k}">${l}</button>`).join('')}</div>
   <details class="more" ${isEdit || opts.open ? 'open' : ''}><summary><span><span id="whenWhere">Note, plus d’options</span></span>${ic('down', 18)}</summary><div>
+   <label class="f">Enseigne <span class="tiny" style="font-weight:500">· facultatif, ex. Amazon, Cdiscount, Leclerc</span><input name="store" list="storeList" value="${esc(t?.store || '')}" placeholder="${esc(t ? storeGuess(t) || 'Déduite du libellé' : 'Déduite du libellé')}"></label><datalist id="storeList">${[...new Set([...state.transactions.map(x => x.store).filter(Boolean), ...STORES.map(x => x[0])])].map(n => `<option value="${esc(n)}">`).join('')}</datalist>
    <label class="f">Note<input name="note" value="${esc(t?.note || '')}" placeholder="Facultatif"></label>
    <label class="toggle"><input type="checkbox" name="nextMonth" ${t?.budgetMonth && t.budgetMonth > t.date.slice(0, 7) ? 'checked' : ''}> Compter dans le budget du mois suivant</label>
    <label class="toggle"><input type="checkbox" name="planned" ${t && isPlanned(t) ? 'checked' : ''}> Prévue : pas encore passée sur le compte</label>
@@ -857,7 +864,7 @@ function txForm(type, opts = {}) {
         if (sf().elements.nx?.checked) return saveNx();
         const e = sf().elements;
         if (!e.category.value) { const g = guessCategory(e.label.value, type); e.category.value = g?.category || 'Autres'; }
-        const f = { id: t?.id, type, gross: e.gross && $('#rentBox').style.display !== 'none' ? e.gross.value : '', account: e.account.value, date: e.date.value, amount: e.amount.value, label: e.label.value, category: e.category.value, subcategory: e.subcategory.value, note: e.note.value, payment: getPressed('pay'), dueDate: getPressed('pay') === 'card' && e.dueSel ? e.dueSel.value : '', planned: e.planned.checked, budgetMonth: e.nextMonth.checked ? addMonths(e.date.value.slice(0, 7), 1) : '' };
+        const f = { id: t?.id, type, gross: e.gross && $('#rentBox').style.display !== 'none' ? e.gross.value : '', account: e.account.value, date: e.date.value, amount: e.amount.value, label: e.label.value, category: e.category.value, subcategory: e.subcategory.value, note: e.note.value, store: (e.store?.value || '').trim(), payment: getPressed('pay'), dueDate: getPressed('pay') === 'card' && e.dueSel ? e.dueSel.value : '', planned: e.planned.checked, budgetMonth: e.nextMonth.checked ? addMonths(e.date.value.slice(0, 7), 1) : '' };
         if (F.splits && e.split?.checked) f.splits = F.splits.filter(l => l.amount > 0).map(l => ({ label: l.label || l.category, category: l.category, subcategory: l.subcategory || '', amount: l.amount }));
         if (t) for (const k of ['recurringId', 'recurringDate', 'importId', 'groupId', 'treatment', 'transferId', 'chequeNumber', 'bankLabel']) if (t[k]) f[k] = t[k];
         if (t?.payment === 'deferred' && f.payment === 'card' && t.account === f.account && t.date === f.date && !f.dueDate) f.dueDate = t.dueDate;
@@ -1464,6 +1471,7 @@ function act(name, b) {
     case 'bilan-group': ui.bilanGroup = b.dataset.g; render(); break;
     case 'ops-filter': ui.ops = b.dataset.f; render(); break;
     case 'card-point': ui.cardPoint = !ui.cardPoint; ui.undoDel = null; render(); break;
+    case 'store-search': ui.tab = 'ops'; ui.page = null; ui.q = b.dataset.q; ui.ops = 'all'; render(); break;
     case 'purge': purgeSheet(); break;
     case 'purge-undo': { if (!confirm('Remettre les opérations effacées lors du dernier effacement ?')) break; const n = undoPurge(); save(); render(); toast(n + ' opération(s) remise(s)'); break; }
     case 'point-mode': ui.point = !ui.point; ui.undoDel = null; if (!ui.point && ui.ops === 'unchecked') ui.ops = 'all'; render(); break;

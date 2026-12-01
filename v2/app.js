@@ -523,7 +523,7 @@ function buildTx(f) {
     if (sum !== amount) throw Error('Le détail fait ' + money(sum) + ' au lieu de ' + money(amount) + '.');
     t.splits = f.splits; t.category = f.splits[0].category; t.subcategory = f.splits[0].subcategory || undefined;
   }
-  for (const k of ['recurringId', 'recurringDate', 'importId', 'groupId', 'treatment', 'transferId', 'chequeNumber', 'bankLabel']) if (f[k]) t[k] = f[k];
+  for (const k of ['recurringId', 'recurringDate', 'importId', 'groupId', 'treatment', 'transferId', 'chequeNumber', 'bankLabel', 'store']) if (f[k]) t[k] = f[k];
   if (t.type === 'income') { const g = typeof f.gross === 'number' ? f.gross : parseAmount(f.gross || ''); if (g && g > amount) t.gross = g; } // prix payé par le client (location via plateforme)
   return t;
 }
@@ -615,6 +615,17 @@ function splitPlan(total, n, per, start) {
   const p = per > 0 ? per : Math.round(total / n), last = per > 0 ? per : total - p * (n - 1), ym = start.slice(0, 7), day = Number(start.slice(8));
   return Array.from({ length: n }, (_, k) => ({ date: clampDay(addMonths(ym, k), day), amount: k === n - 1 ? last : p }));
 }
+
+/* ---------- Enseigne (3e niveau : Achats › Achat en ligne › Amazon) ----------
+   Déduite du libellé et du détail pour l'affichage ; enregistrée seulement si on la saisit soi-même. */
+const STORES = [['Amazon', /amazon|amzn/], ['Cdiscount', /cdiscount/], ['Microsoft', /microsoft|xbox/], ['Google', /google/], ['Apple', /apple\.com|\bapple\b|itunes/], ['PayPal', /paypal/],
+  ['Fnac', /\bfnac\b/], ['Darty', /\bdarty\b/], ['Boulanger', /boulanger/], ['Ikea', /\bikea\b/], ['Decathlon', /decathlon/], ['Leroy Merlin', /leroy ?merlin/], ['Castorama', /castorama/], ['Temu', /\btemu\b/], ['Shein', /\bshein\b/], ['AliExpress', /aliexpress/], ['Vinted', /vinted/], ['Leboncoin', /leboncoin/],
+  ['Leclerc', /leclerc/], ['Carrefour', /carrefour/], ['Lidl', /\blidl\b/], ['Auchan', /auchan/], ['Intermarché', /intermarche/], ['Super U', /super ?u\b|hyper ?u\b|\bu express/], ['Aldi', /\baldi\b/], ['Casino', /\bcasino\b/], ['Monoprix', /monoprix/], ['Picard', /picard/],
+  ['TotalEnergies', /\btotal\b|totalenergies/], ['Esso', /\besso\b/], ['BP', /\bbp\b/], ['Shell', /\bshell\b/],
+  ['Netflix', /netflix/], ['Spotify', /spotify/], ['Deezer', /deezer|dezzer/], ['Disney+', /disney/], ['Canal+', /canal ?\+|canalplus/],
+  ['Orange', /\borange\b/], ['SFR', /\bsfr\b/], ['Free', /\bfree mobile|\bfree\b/], ['Bouygues', /bouygues/], ['EDF', /\bedf\b/], ['Engie', /engie/], ['Oney', /\boney\b/], ['Cofidis', /cofidis/]];
+function storeGuess(t) { const n = ' ' + norm((t.label || '') + ' ' + (t.note || '')) + ' '; for (const [name, re] of STORES) if (re.test(n)) return name; return ''; }
+const storeOf = t => t.store || storeGuess(t);
 
 /* ---------- Lecture d'un ticket de caisse (texte, PDF ou image lus sur l'appareil) ----------
    Seuls les articles et montants sont gardés : fidélité, carte, codes et numéros sont ignorés. */
