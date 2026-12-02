@@ -167,6 +167,8 @@ function validate(s) {
   if (!Array.isArray(s.rules)) s.rules = [];
   if (!Array.isArray(s.loans)) s.loans = [];
   if (!Array.isArray(s.stores)) s.stores = [];
+  if (!s.cash || typeof s.cash !== 'object' || Array.isArray(s.cash)) s.cash = {};
+  if (!Array.isArray(s.cashCounts)) s.cashCounts = [];
   if (!s.checks || typeof s.checks !== 'object' || Array.isArray(s.checks)) s.checks = {};
   if (!s.groups.some(g => g.id === 'perso')) s.groups.unshift({ id: 'perso', name: 'Vie courante', tab: false });
   s.budgets ||= {}; s.settings ||= {}; s.settings.bungalowRates ||= { Airbnb: 15, Booking: 17 };
@@ -229,6 +231,7 @@ function accountKeywords(a) {
   const k = String(a.match || '').split(/[,;]/).map(x => norm(x).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()).filter(x => x.length >= 3);
   const n = norm(a.name).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
   if (n.length >= 4 && !/^compte( principal| courant)?$/.test(n)) k.push(n);
+  if (a.type === 'especes' && activeAccounts().find(x => x.type === 'especes') === a) k.push('retrait dab', 'ret dab', 'retrait especes', 'retrait d especes', 'retrait distributeur');  // retraits au distributeur → caisse principale
   return k;
 }
 function transferTarget(label, accId) {
@@ -650,6 +653,36 @@ function learnStore(name, word) {
   return st;
 }
 const storeOf = t => t.store || storeGuess(t);
+
+/* ---------- Caisse d'espèces : contenu en billets/pièces, rendu de monnaie, comptages ---------- */
+const DENOMS = [5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
+const denLabel = c => c >= 100 ? c / 100 + ' €' : (c / 100).toFixed(2).replace('.', ',') + ' €';
+const cashAccounts = () => activeAccounts().filter(a => a.type === 'especes');
+const cashContent = accId => ({ ...(state.cash?.[accId]?.den || {}) });
+const denTotal = den => Object.entries(den || {}).reduce((t, [k, n]) => t + Number(k) * n, 0);
+function setCashContent(accId, den) { state.cash ||= {}; const d = {}; for (const k of DENOMS) if (den[k] > 0) d[k] = den[k]; state.cash[accId] = { den: d, at: today() }; }
+function moveCash(accId, plus = {}, minus = {}) { const den = cashContent(accId); for (const [k, n] of Object.entries(plus)) den[k] = (den[k] || 0) + n; for (const [k, n] of Object.entries(minus)) den[k] = Math.max(0, (den[k] || 0) - n); setCashContent(accId, den); }
+/* Rendu : la combinaison la plus simple avec ce qu'il y a dans la caisse ; sinon sans limite (signalé) */
+function changeFor(amount, den = null) {
+  if (amount <= 0) return { ok: amount === 0, exact: true, pieces: {} };
+  const solve = av => { const fail = new Set(); const go = (i, rem) => { if (!rem) return {}; if (i >= DENOMS.length) return null; const key = i + ':' + rem; if (fail.has(key)) return null; const d = DENOMS[i], max = Math.min(av ? (av[d] || 0) : Infinity, Math.floor(rem / d)); for (let n = max; n >= 0; n--) { const r = go(i + 1, rem - n * d); if (r) { if (n) r[d] = n; return r; } } fail.add(key); return null; }; return go(0, amount); };
+  const hasDen = den && denTotal(den) > 0, r = hasDen ? solve(den) : null;
+  return r ? { ok: true, exact: true, pieces: r } : { ok: true, exact: !hasDen, pieces: solve(null) || {} };
+}
+/* Astuce « faire l'appoint » : un petit complément pour rendre un seul billet ou une seule pièce */
+function appointTip(change, den = null) {
+  if (change <= 0) return null;
+  const n = Object.values(changeFor(change, den).pieces).reduce((a, b) => a + b, 0); if (n <= 1) return null;
+  for (const d of [...DENOMS].reverse()) if (d > change && d - change <= 500 && (!den || !denTotal(den) || den[d] > 0)) return { extra: d - change, give: d };
+  return null;
+}
+/* Comptage : enregistre le contenu réel, l'écart, et ajuste si demandé (une opération « Écart de caisse ») */
+function recordCount(accId, den, adjust) {
+  const counted = denTotal(den), expected = balance(accId) || 0, diff = counted - expected;
+  const rec = { id: uid(), account: accId, date: today(), counted, expected, diff };
+  if (adjust && diff) { const t = buildTx({ type: diff < 0 ? 'expense' : 'income', account: accId, date: today(), amount: Math.abs(diff), label: 'Écart de caisse', category: catByName('Autres') ? 'Autres' : TODO_CAT, payment: 'cash', note: 'Comptage du ' + dateFR(today()) + ' : compté ' + money(counted) + ', attendu ' + money(expected) }); state.transactions.push(t); rec.adjTx = t.id; }
+  setCashContent(accId, den); (state.cashCounts ||= []).push(rec); return rec;
+}
 
 /* ---------- Lecture d'un ticket de caisse (texte, PDF ou image lus sur l'appareil) ----------
    Seuls les articles et montants sont gardés : fidélité, carte, codes et numéros sont ignorés. */
