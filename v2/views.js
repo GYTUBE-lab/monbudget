@@ -1214,26 +1214,29 @@ function cashMoveSheet(kind, accId) {
 }
 function atmSheet(accId) {
   if (!cashAccounts().length) return cashCreate();
-  const ca = accId && accountById(accId)?.type === 'especes' ? accId : cashAccounts()[0].id, R = {};
+  const ca = accId && accountById(accId)?.type === 'especes' ? accId : cashAccounts()[0].id, R = {}; let atmAuto = false;
   const banks = activeAccounts().filter(a => a.type !== 'especes');
   const body = `<label class="f">Montant retiré<input name="amount" inputmode="decimal" placeholder="0,00 €" style="font:700 24px Outfit,sans-serif;height:56px"></label>
   <div class="grid2"><label class="f">Depuis<select name="from">${banks.map(a => `<option value="${esc(a.id)}" ${a.id === defaultAccountId() ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label><label class="f">Vers la caisse${cashAccPick(ca)}</label></div>
   ${dateField('date', today(), 'date', 'Date')}
-  <div><b>Montants courants</b><div class="pills" style="margin-top:6px">${[20, 40, 50, 60, 80, 100, 150, 200].map(v => `<button type="button" class="pill" data-act="atm-quick" data-v="${v * 100}">${v} €</button>`).join('')}</div></div>
+  <div><b>Montants courants</b><div class="pills" style="margin-top:6px">${[20, 40, 50, 60, 80, 100, 150, 200].map(v => `<button type="button" class="pill" data-act="atm-quick" data-v="${v * 100}">${v} €</button>`).join('')}<button type="button" class="pill" data-act="atm-other">Autre…</button></div></div>
   <div style="display:flex;flex-direction:column;gap:6px"><b>Billets reçus <span class="tiny" style="font-weight:500">· ajustez si besoin</span></b><div class="dens">${[2000, 1000, 5000, 500].map(d => denTile(d, 0, 'den-add')).join('')}</div><div id="atmOut" class="tiny"></div></div>
   <div class="kvbox" style="padding:10px 12px;font-size:14px;line-height:1.5">✓ Virement banque → espèces : <b>pas une dépense</b><br>✓ À l’import du relevé, la ligne « RETRAIT DAB » est reconnue, sans doublon</div>`;
   const draw = () => { denRefresh(R); const t = denTotal(R), a = parseAmount(val('amount')) || 0; $('#atmOut').innerHTML = t ? `Billets : ${money(t)}${a && t !== a ? ' <b class="neg">(≠ montant)</b>' : ''} · <button type="button" class="link" data-act="den-clear">Effacer</button>` : ''; };
   openSheet('Retrait au distributeur', body, `<button class="btn full" data-act="save">Enregistrer le retrait</button>`, {
-    'den-add': b => { const auto = !val('amount') || val('amount') === amountInput(denTotal(R)); R[b.dataset.v] = (R[b.dataset.v] || 0) + 1; if (auto) sf().elements.amount.value = amountInput(denTotal(R)); draw(); },
+    'den-add': b => { atmAuto = false; const auto = !val('amount') || val('amount') === amountInput(denTotal(R)); R[b.dataset.v] = (R[b.dataset.v] || 0) + 1; if (auto) sf().elements.amount.value = amountInput(denTotal(R)); draw(); },
     /* Distributeurs français : surtout des billets de 20 €, un de 10 € pour compléter */
-    'atm-quick': b => { const a = Number(b.dataset.v); for (const k in R) delete R[k]; const n20 = Math.floor(a / 2000), r = a - n20 * 2000; if (n20) R[2000] = n20; if (r >= 1000) R[1000] = Math.floor(r / 1000); if (r % 1000 >= 500) R[500] = 1; sf().elements.amount.value = amountInput(a); draw(); },
+    'atm-quick': b => { atmSplit(Number(b.dataset.v)); sf().elements.amount.value = amountInput(Number(b.dataset.v)); draw(); },
+    'atm-other': () => { for (const k in R) delete R[k]; const el = sf().elements.amount; el.value = ''; draw(); el.focus(); el.scrollIntoView({ block: 'center' }); toast('Tapez le montant : les billets se remplissent tout seuls'); },
     'den-sub': b => { const auto = val('amount') === amountInput(denTotal(R)), v = b.dataset.v; if (R[v] > 1) R[v]--; else delete R[v]; if (auto) sf().elements.amount.value = denTotal(R) ? amountInput(denTotal(R)) : ''; draw(); },
     'den-clear': () => { for (const k in R) delete R[k]; draw(); },
     save: () => { try { const e = sf().elements, amount = parseAmount(e.amount.value); if (!amount || amount <= 0) throw Error('Indiquez le montant retiré.'); if (!e.from.value) throw Error('Choisissez le compte débité.');
       createTransfer(e.from.value, e.cacc.value, e.date.value || today(), amount, 'Retrait DAB'); if (denTotal(R)) moveCash(e.cacc.value, R);
       save(); closeSheet(); render(); toast('Retrait de ' + money(amount) + ' ajouté à « ' + accName(e.cacc.value) + ' »'); } catch (err) { alert(err.message); } }
   });
-  sheet.inputs = { amount: draw }; draw();
+  /* Répartition habituelle des distributeurs : billets de 20 €, puis 10 € et 5 € pour compléter */
+  function atmSplit(a) { for (const k in R) delete R[k]; const n20 = Math.floor(a / 2000), r = a - n20 * 2000; if (n20) R[2000] = n20; if (r >= 1000) R[1000] = Math.floor(r / 1000); if (r % 1000 >= 500) R[500] = 1; atmAuto = true; }
+  sheet.inputs = { amount: () => { const a = parseAmount(val('amount')) || 0; if (atmAuto || !denTotal(R)) { atmSplit(a); if (!a) for (const k in R) delete R[k]; atmAuto = true; } draw(); } }; draw();
 }
 function depositSheet(accId) {
   const ca = accId || cashAccounts()[0]?.id; if (!ca) return cashCreate();
