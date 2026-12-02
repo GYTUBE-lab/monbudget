@@ -660,7 +660,7 @@ function learnStore(name, word) {
 const storeOf = t => t.store || storeGuess(t);
 
 /* ---------- Caisse d'espèces : contenu en billets/pièces, rendu de monnaie, comptages ---------- */
-const DENOMS = [5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
+const DENOMS = [20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
 const denLabel = c => c >= 100 ? c / 100 + ' €' : (c / 100).toFixed(2).replace('.', ',') + ' €';
 const cashAccounts = () => activeAccounts().filter(a => a.type === 'especes');
 const cashContent = accId => ({ ...(state.cash?.[accId]?.den || {}) });
