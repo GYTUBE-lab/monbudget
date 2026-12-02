@@ -1201,7 +1201,7 @@ function scheduleForm(s) {
     tpl: b => {
       const x = TEMPLATES.find(x => x[0] === b.dataset.v); sf().querySelectorAll('[data-act=tpl]').forEach(p => p.setAttribute('aria-pressed', String(p === b)));
       const e = sf().elements; e.label.value = x[0]; pressed('stype', x[1]);
-      if (x[1] !== 'transfer') { e.category.innerHTML = catOptions(x[2], x[1]); e.category.value = x[2]; s.subcategory = x[3]; drawSubs(); e.payment.value = x[1] === 'income' ? 'transfer' : 'directDebit'; e.nextMonth.checked = x[0] === 'Pension'; }
+      if (x[1] !== 'transfer') { e.category.innerHTML = catOptions(x[2], x[1]); e.category.value = x[2]; s.subcategory = x[3]; drawSubs(); e.payment.value = x[1] === 'income' ? 'transfer' : 'directDebit'; e.nextMonth.checked = false; }
       drawType(); drawSum(); e.amount.focus();
     },
     sdict: () => listen({ btn: '#sdictBtn', out: '#sdictOut', box: '#sdictBox', field: 'sdictText', fill: 'sdict-fill', idle: 'Dicter l’échéance', example: 'EDF 85 euros le 5', onText: applySDict }),
