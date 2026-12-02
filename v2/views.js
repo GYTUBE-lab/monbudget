@@ -1164,7 +1164,10 @@ function cashCreate() {
   state.accounts.push(a); save(); ui.tab = 'plus'; ui.page = 'cash'; ui.cashAcc = a.id; closeSheet(); render(); toast('Caisse « Porte-monnaie » créée : indiquez son solde de départ ou comptez-la');
 }
 const cashAccPick = (sel, name = 'cacc') => `<select name="${name}">${cashAccounts().map(x => `<option value="${esc(x.id)}" ${x.id === sel ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
-const denTile = (d, n, act) => `<button type="button" class="den ${d >= 500 ? 'bill' : 'coin'}" data-act="${act}" data-v="${d}" style="--dc:${{ 5000: '#F2A65A', 2000: '#7FB3D5', 1000: '#E08E8E', 500: '#A9C9A4', 200: '#E9C46A', 100: '#E9C46A' }[d] || '#D9D9D9'}">${denLabel(d).replace(' €', '')}${n ? `<b>×${n}</b>` : ''}</button>`;
+const denTile = (d, n, act) => `<span class="den-w"><button type="button" class="den ${d >= 500 ? 'bill' : 'coin'}" data-act="${act}" data-v="${d}" aria-label="Ajouter ${denLabel(d)}" style="--dc:${{ 5000: '#F2A65A', 2000: '#7FB3D5', 1000: '#E08E8E', 500: '#A9C9A4', 200: '#E9C46A', 100: '#E9C46A' }[d] || '#D9D9D9'}">${denLabel(d).replace(' €', '')}${n ? `<b>×${n}</b>` : ''}</button><button type="button" class="den-minus" data-act="den-sub" data-v="${d}" aria-label="Retirer ${denLabel(d)}" ${n ? '' : 'hidden'}>−</button></span>`;
+const denRefresh = R => sf().querySelectorAll('.dens [data-act=den-add]').forEach(x => { const n = R[x.dataset.v] || 0; x.innerHTML = denLabel(Number(x.dataset.v)).replace(' €', '') + (n ? `<b>×${n}</b>` : ''); const m = x.parentElement.querySelector('.den-minus'); if (m) m.hidden = !n; });
+const denClearLinks = () => `<span class="tiny">Effacer : <button type="button" class="link" data-act="den-clear" data-k="bill">billets</button> · <button type="button" class="link" data-act="den-clear" data-k="coin">pièces</button> · <button type="button" class="link" data-act="den-clear">tout</button></span>`;
+const denClear = (R, k) => { for (const d of Object.keys(R)) if (!k || (k === 'bill' ? Number(d) >= 500 : Number(d) < 500)) delete R[d]; };
 /* Entrée, sortie ou vente, avec rendu de monnaie évolué */
 function cashMoveSheet(kind, accId) {
   if (!cashAccounts().length) return cashCreate();
@@ -1179,9 +1182,9 @@ function cashMoveSheet(kind, accId) {
   <div id="renduBox" style="border:1px dashed var(--field);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px"><b>${out ? 'Je donne (touchez les billets et pièces)' : 'Reçu (touchez les billets et pièces)'}</b><div class="dens">${DENOMS.filter(d => d >= 10).map(d => denTile(d, 0, 'den-add')).join('')}</div><div id="renduOut"></div></div>`;
   const draw = () => {
     const e = sf().elements, cash = !sale || getPressed('smode') !== 'bank'; $('#renduBox').style.display = cash ? '' : 'none'; $('#caccBox').style.display = cash ? '' : 'none'; if ($('#bankBox')) $('#bankBox').style.display = cash ? 'none' : '';
-    sf().querySelectorAll('.dens [data-act=den-add]').forEach(x => { const n = R.recv[x.dataset.v] || 0; x.innerHTML = denLabel(Number(x.dataset.v)).replace(' €', '') + (n ? `<b>×${n}</b>` : ''); });
+    denRefresh(R.recv);
     const price = parseAmount(e.amount.value) || 0, got = denTotal(R.recv), den = cashContent(e.cacc.value), diff = got - price;
-    let h = got ? `<div class="head"><span>${out ? 'Donné' : 'Reçu'} : <b>${money(got)}</b></span><button type="button" class="link" data-act="den-clear">Effacer</button></div>` : '<p class="tiny" style="margin:0">Facultatif : pour calculer la monnaie à rendre et suivre les billets de la caisse.</p>';
+    let h = got ? `<div class="head"><span>${out ? 'Donné' : 'Reçu'} : <b>${money(got)}</b></span>${denClearLinks()}</div>` : '<p class="tiny" style="margin:0">Facultatif : pour calculer la monnaie à rendre et suivre les billets de la caisse.</p>';
     if (got && price) {
       if (diff < 0) h += `<p class="alert" style="margin:0"><span>Il manque <b>${money(-diff)}</b>.</span></p>`;
       else if (diff === 0) h += `<p class="tiny b" style="margin:0">Compte juste : rien à rendre.</p>`;
@@ -1193,7 +1196,8 @@ function cashMoveSheet(kind, accId) {
   };
   openSheet(sale ? 'Vente' : out ? 'Sortie d’espèces' : 'Entrée d’espèces', body, `<button class="btn full" data-act="save">${sale ? 'Valider la vente' : 'Enregistrer'}</button>`, {
     'den-add': b => { R.recv[b.dataset.v] = (R.recv[b.dataset.v] || 0) + 1; draw(); },
-    'den-clear': () => { R.recv = {}; draw(); },
+    'den-sub': b => { const v = b.dataset.v; if (R.recv[v] > 1) R.recv[v]--; else delete R.recv[v]; draw(); },
+    'den-clear': b => { denClear(R.recv, b.dataset.k); draw(); },
     save: () => { try {
       const e = sf().elements, amount = parseAmount(e.amount.value), cash = !sale || getPressed('smode') !== 'bank';
       if (!amount || amount <= 0) throw Error('Indiquez le montant.');
@@ -1217,9 +1221,10 @@ function atmSheet(accId) {
   ${dateField('date', today(), 'date', 'Date')}
   <div style="display:flex;flex-direction:column;gap:6px"><b>Billets reçus <span class="tiny" style="font-weight:500">· facultatif</span></b><div class="dens">${[5000, 2000, 1000, 500].map(d => denTile(d, 0, 'den-add')).join('')}</div><div id="atmOut" class="tiny"></div></div>
   <div class="kvbox" style="padding:10px 12px;font-size:14px;line-height:1.5">✓ Virement banque → espèces : <b>pas une dépense</b><br>✓ À l’import du relevé, la ligne « RETRAIT DAB » est reconnue, sans doublon</div>`;
-  const draw = () => { sf().querySelectorAll('.dens [data-act=den-add]').forEach(x => { const n = R[x.dataset.v] || 0; x.innerHTML = denLabel(Number(x.dataset.v)).replace(' €', '') + (n ? `<b>×${n}</b>` : ''); }); const t = denTotal(R), a = parseAmount(val('amount')) || 0; $('#atmOut').innerHTML = t ? `Billets : ${money(t)}${a && t !== a ? ' <b class="neg">(≠ montant)</b>' : ''} · <button type="button" class="link" data-act="den-clear">Effacer</button>` : ''; };
+  const draw = () => { denRefresh(R); const t = denTotal(R), a = parseAmount(val('amount')) || 0; $('#atmOut').innerHTML = t ? `Billets : ${money(t)}${a && t !== a ? ' <b class="neg">(≠ montant)</b>' : ''} · <button type="button" class="link" data-act="den-clear">Effacer</button>` : ''; };
   openSheet('Retrait au distributeur', body, `<button class="btn full" data-act="save">Enregistrer le retrait</button>`, {
     'den-add': b => { const auto = !val('amount') || val('amount') === amountInput(denTotal(R)); R[b.dataset.v] = (R[b.dataset.v] || 0) + 1; if (auto) sf().elements.amount.value = amountInput(denTotal(R)); draw(); },
+    'den-sub': b => { const auto = val('amount') === amountInput(denTotal(R)), v = b.dataset.v; if (R[v] > 1) R[v]--; else delete R[v]; if (auto) sf().elements.amount.value = denTotal(R) ? amountInput(denTotal(R)) : ''; draw(); },
     'den-clear': () => { for (const k in R) delete R[k]; draw(); },
     save: () => { try { const e = sf().elements, amount = parseAmount(e.amount.value); if (!amount || amount <= 0) throw Error('Indiquez le montant retiré.'); if (!e.from.value) throw Error('Choisissez le compte débité.');
       createTransfer(e.from.value, e.cacc.value, e.date.value || today(), amount, 'Retrait DAB'); if (denTotal(R)) moveCash(e.cacc.value, R);
