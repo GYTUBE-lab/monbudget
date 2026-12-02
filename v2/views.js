@@ -61,7 +61,7 @@ const CAT_RULES = [
   [/abonnement|streaming/, 'play', '#9B4DCA'], [/entretien|maison|bricol|travaux/, 'tool', '#A0673A'], [/hygiene|soin|coiff|beaute/, 'sparkle', '#D963B5'],
   [/achat|vetement|shopping/, 'bag', '#E4572E'], [/loisir|sortie|sport|passion/, 'fun', '#9B4DCA'], [/vacance|voyage/, 'plane', '#1F9BB8'],
   [/animau|veterin/, 'paw', '#A0673A'], [/cadeau|don\b|dons/, 'gift', '#D95B73'], [/credit|pret|emprunt/, 'coins', '#7A5AC8'], [/impot|taxe/, 'scale', '#138A8A'],
-  [/frais bancaire|banque|cotisation/, 'bank', '#3B4BA8'], [/pension|salaire|retraite/, 'wallet', '#3E9D4F'], [/rsa|allocation|caf|chomage|alimentaire|independant/, 'wallet', '#3E9D4F'], [/professionnel/, 'bag', '#5B5BD6'], [/location.*charges/, 'tool', '#A0673A'], [/location/, 'house', '#E8912D'], [/revenu|rembours|aide/, 'arrowin', '#3E9D4F'],
+  [/expedition|poste|colis/, 'gift', '#B5651D'], [/frais bancaire|banque|cotisation/, 'bank', '#3B4BA8'], [/pension|salaire|retraite/, 'wallet', '#3E9D4F'], [/rsa|allocation|caf|chomage|alimentaire|independant/, 'wallet', '#3E9D4F'], [/professionnel/, 'bag', '#5B5BD6'], [/location.*charges/, 'tool', '#A0673A'], [/location/, 'house', '#E8912D'], [/revenu|rembours|aide/, 'arrowin', '#3E9D4F'],
   [/epargne|livret/, 'piggy', '#3E9D4F'], [/enfant|bebe|creche/, 'baby', '#E8912D'], [/ecole|etude|livre|culture/, 'book', '#5B5BD6'], [/plante|jardin/, 'leaf', '#3E9D4F'],
   [/hors budget/, 'off', '#C0392B'], [/virement/, 'transfer', '#7A8691'], [/carte differee/, 'card', '#7A8691'], [/autre/, 'dots', '#7A8691']
 ];

@@ -58,6 +58,7 @@ const PRESET = [
   ['Vacances et voyages', 'perso', 'out', ['Transport', 'Hébergement', 'Activités']],
   ['Animaux', 'perso', 'out', ['Nourriture', 'Vétérinaire']],
   ['Cadeaux et dons', 'perso', 'out', ['Cadeaux', 'Dons à des associations']],
+  ['Expédition', 'perso', 'out', ['La Poste / Colissimo', 'Chronopost', 'UPS', 'DHL', 'Mondial Relay', 'Relais Colis', 'Emballages']],
   ['Crédits', 'perso', 'out', ['Crédit consommation', 'Crédit auto']],
   ['Impôts', 'perso', 'out', ['Impôt sur le revenu', 'Taxe foncière']],
   ['Frais bancaires', 'perso', 'out', ['Cotisation carte', 'Agios', 'Commissions']],
@@ -383,7 +384,10 @@ function guessCategory(label, type, amount) {
     const sc = labelScore(label, t.label);
     if (sc > bestScore || (sc && sc === bestScore && t.date > best.date)) { best = t; bestScore = sc; }
   }
-  return best ? { category: best.category, subcategory: best.subcategory || '' } : null;
+  if (best) return { category: best.category, subcategory: best.subcategory || '' };
+  /* Dernier recours : transporteurs connus → Expédition (si cette catégorie existe chez vous) */
+  if (type !== 'income' && catByName('Expédition')) { const n = ' ' + norm(label) + ' '; for (const [re, sub] of [[/la poste|colissimo|affranchissement/, 'La Poste / Colissimo'], [/chronopost/, 'Chronopost'], [/\bups\b/, 'UPS'], [/\bdhl\b/, 'DHL'], [/mondial ?relay/, 'Mondial Relay'], [/relais ?colis/, 'Relais Colis']]) if (re.test(n)) return { category: 'Expédition', subcategory: (catByName('Expédition').subs || []).includes(sub) ? sub : '' }; }
+  return null;
 }
 function recentLabels(type, n = 40) {
   const seen = new Map();
@@ -634,7 +638,8 @@ const STORES = [['Amazon', /amazon|amzn/], ['Cdiscount', /cdiscount/], ['Microso
   ['Leclerc', /leclerc/], ['Carrefour', /carrefour/], ['Lidl', /\blidl\b/], ['Auchan', /auchan/], ['Intermarché', /intermarche/], ['Super U', /super ?u\b|hyper ?u\b|\bu express/], ['Aldi', /\baldi\b/], ['Casino', /\bcasino\b/], ['Monoprix', /monoprix/], ['Picard', /picard/],
   ['TotalEnergies', /\btotal\b|totalenergies/], ['Esso', /\besso\b/], ['BP', /\bbp\b/], ['Shell', /\bshell\b/],
   ['Netflix', /netflix/], ['Spotify', /spotify/], ['Deezer', /deezer|dezzer/], ['Disney+', /disney/], ['Canal+', /canal ?\+|canalplus/],
-  ['Orange', /\borange\b/], ['SFR', /\bsfr\b/], ['Free', /\bfree mobile|\bfree\b/], ['Bouygues', /bouygues/], ['EDF', /\bedf\b/], ['Engie', /engie/], ['Oney', /\boney\b/], ['Cofidis', /cofidis/]];
+  ['Orange', /\borange\b/], ['SFR', /\bsfr\b/], ['Free', /\bfree mobile|\bfree\b/], ['Bouygues', /bouygues/], ['EDF', /\bedf\b/], ['Engie', /engie/], ['Oney', /\boney\b/], ['Cofidis', /cofidis/],
+  ['La Poste', /la poste|colissimo/], ['Chronopost', /chronopost/], ['UPS', /\bups\b/], ['DHL', /\bdhl\b/], ['Mondial Relay', /mondial ?relay/], ['Relais Colis', /relais ?colis/], ['GLS', /\bgls\b/], ['FedEx', /fedex/]];
 /* Vos enseignes (privées, dans vos données) : nom + mots du relevé, reconnues avant la liste fournie */
 const storeWords = st => String(st.words || '').split(',').map(w => norm(w).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
 function storeGuess(t) {
@@ -1008,6 +1013,7 @@ load();
 const SPOKEN_HINTS = [
   [/\b(courses?|supermarche|hypermarche|epicerie)\b/, 'Alimentation', 'Supermarché'], [/\b(boulangerie|pain|baguette)\b/, 'Alimentation', 'Boulangerie'], [/\b(restaurant|resto|brasserie|pizzeria)\b/, 'Alimentation', 'Restaurant'],
   [/\b(marche|primeur|legumes|fruits)\b/, 'Alimentation', 'Marché / primeur'], [/\b(essence|carburant|gasoil|gazole|diesel|plein)\b/, 'Voiture & transport', 'Carburant'], [/\b(peage|parking|stationnement)\b/, 'Voiture & transport', 'Péage / parking'],
+  [/\b(la poste|colissimo|lettre recommandee|affranchissement)\b/, 'Expédition', 'La Poste / Colissimo'], [/\bchronopost\b/, 'Expédition', 'Chronopost'], [/\bups\b/, 'Expédition', 'UPS'], [/\bdhl\b/, 'Expédition', 'DHL'], [/mondial ?relay/, 'Expédition', 'Mondial Relay'], [/relais ?colis/, 'Expédition', 'Relais Colis'],
   [/\b(garage|vidange|pneus?)\b/, 'Voiture & transport', 'Entretien / réparations'], [/\b(pharmacie|medicaments?)\b/, 'Santé et mutuelle', 'Pharmacie'], [/\b(medecin|docteur|consultation)\b/, 'Santé et mutuelle', 'Médecin'],
   [/\b(dentiste)\b/, 'Santé et mutuelle', 'Dentiste'], [/\b(coiffeur|coiffure)\b/, 'Hygiène et soins', 'Coiffeur'], [/\b(cinema|theatre|concert|musee)\b/, 'Loisirs et passions', 'Sorties'],
   [/\b(bricolage|quincaillerie)\b/, 'Entretien de la maison', 'Bricolage'], [/\b(jardinerie|jardin)\b/, 'Entretien de la maison', 'Jardin'], [/\b(vetements?|chaussures?)\b/, 'Achats', 'Vêtements'],
