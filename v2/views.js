@@ -244,6 +244,17 @@ function pointRow(t) {
 }
 
 /* ---------- Rendu principal ---------- */
+/* Tous les montants négatifs en rouge, partout (listes, fenêtres, totaux) : un nombre précédé de « − » */
+const NEG_RE = /^\s*[−-]\s?\d/;
+function redNegatives(root = document.body) {
+  for (const el of root.querySelectorAll('span,b,strong,div,td,p,small,em')) {
+    const f = el.firstChild; if (!f || f.nodeType !== 3 || !NEG_RE.test(f.nodeValue)) continue;
+    if (el.closest('input,textarea,select,.den')) continue;
+    if (el.dataset.neg !== '1') { el.dataset.neg = '1'; el.classList.add('neg'); el.classList.remove('pos'); el.style.setProperty('color', 'var(--neg)', 'important'); }
+  }
+}
+let negPending = false;
+new MutationObserver(() => { if (negPending) return; negPending = true; requestAnimationFrame(() => { negPending = false; redNegatives(); }); }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
 function render() {
   const app = $('#app');
   if (!state.accounts.length || ui.onboard) { document.body.classList.remove('t-due'); $('#tabs').hidden = true; app.innerHTML = welcome(); return; }
