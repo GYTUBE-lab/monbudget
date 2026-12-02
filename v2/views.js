@@ -709,7 +709,7 @@ function txForm(type, opts = {}) {
    <label class="f">Note<input name="note" value="${esc(t?.note || '')}" placeholder="Facultatif"></label>
    <label class="toggle"><input type="checkbox" name="nextMonth" ${t?.budgetMonth && t.budgetMonth > t.date.slice(0, 7) ? 'checked' : ''}> Compter dans le budget du mois suivant</label>
    <label class="toggle"><input type="checkbox" name="planned" ${t && isPlanned(t) ? 'checked' : ''}> Prévue : pas encore passée sur le compte</label>
-   ${isEdit ? '' : `<label class="toggle"><input type="checkbox" name="repeat"> Revient chaque mois : en faire une échéance</label>`}
+   ${isEdit ? '' : `<label class="toggle"><input type="checkbox" name="repeat"> Revient chaque mois : en faire une échéance</label><div id="repBox" style="display:none;gap:10px;align-items:center;flex-wrap:wrap;padding-left:34px"><label class="f" style="flex:0 0 150px;margin:0">Nombre de fois <span class="tiny" style="font-weight:500">· celle-ci comprise</span><input name="repN" inputmode="numeric" placeholder="Sans fin"></label><span class="tiny" id="repInfo" style="flex:1">Vide = sans fin</span></div>`}
   ${xferBox(false)}</div></details>${xferBox(true)}`;
   const foot = (isEdit ? `<button class="btn danger" data-act="del" aria-label="Supprimer">${ic('trash', 18)}</button>` : '') + `<button class="btn full" data-act="save">${isEdit ? 'Enregistrer' : type === 'income' ? 'Enregistrer le revenu' : 'Enregistrer la dépense'}</button>`;
   const F = { dateTouched: isEdit, type, splits: t?.splits ? t.splits.map(l => ({ ...l })) : null, guessed: false, autoFirst: t?.splits?.length ? false : true };
@@ -766,6 +766,8 @@ function txForm(type, opts = {}) {
     try { const text = await job(p => { const el = $('#tkProg'); if (el) el.textContent = 'Lecture de l’image… ' + p + ' %'; }); applyTicket(parseTicketText(text), src); }
     catch (err) { F.tkMsg = `<p class="alert">Lecture impossible : ${esc(err.message || String(err))}. Une connexion internet est nécessaire la première fois.</p>`; drawSplits(); }
   };
+  const drawRep = () => { const box = $('#repBox'); if (!box) return; const e = sf().elements; box.style.display = e.repeat.checked ? 'flex' : 'none'; const k = parseInt(e.repN.value, 10), m0 = (val('date') || today()).slice(0, 7);
+    $('#repInfo').textContent = !e.repN.value.trim() ? 'Vide = sans fin, chaque mois à partir de ' + monthLabel(addMonths(m0, 1)).toLowerCase() : k >= 2 ? k + ' fois en tout : celle-ci, puis chaque mois jusqu’en ' + monthLabel(addMonths(m0, k - 1)).toLowerCase() : k === 1 ? '1 fois : pas d’échéance créée' : 'Indiquez un nombre (ex. 4)'; };
   const NX_MORE = [10, 12, 18, 24, 36, 48, 60];
   const nxPlan = () => splitPlan(parseAmount(val('amount')) || 0, F.nx || 4, parseAmount(sf().elements.nxPer?.value || '') || 0, val('date') || today());
   const updNx = () => {
@@ -917,7 +919,8 @@ function txForm(type, opts = {}) {
         const n = buildTx(f);
         if (t?.transferId) { const others = state.transactions.filter(x => x.transferId === t.transferId && x.id !== t.id); if (others.some(o => o.account === n.account)) throw Error('Les deux côtés d’un virement doivent être sur deux comptes différents.'); for (const o of others) { o.amount = n.amount; o.date = n.date; o.label = n.label; } }
         upsertTx(n);
-        if (e.repeat?.checked) state.schedules.push({ id: uid(), label: n.label, amount: n.amount, type: n.type, account: n.account, category: n.category, subcategory: n.subcategory || '', payment: n.payment === 'deferred' ? 'card' : n.payment, day: Number(n.date.slice(8)), every: 1, start: addMonths(n.date.slice(0, 7), 1), end: '', nextMonthBudget: !!n.budgetMonth, skip: [] });
+        if (e.repeat?.checked && parseInt(e.repN?.value, 10) === 1) e.repeat.checked = false;
+        if (e.repeat?.checked) state.schedules.push({ id: uid(), label: n.label, amount: n.amount, type: n.type, account: n.account, category: n.category, subcategory: n.subcategory || '', payment: n.payment === 'deferred' ? 'card' : n.payment, day: Number(n.date.slice(8)), every: 1, start: addMonths(n.date.slice(0, 7), 1), end: (() => { const k = parseInt(e.repN?.value, 10); return k >= 2 ? addMonths(n.date.slice(0, 7), k - 1) : ''; })(), nextMonthBudget: !!n.budgetMonth, skip: [] });
         const c = catByName(n.category); if (n.subcategory && c && !c.subs.includes(n.subcategory)) c.subs.push(n.subcategory);
         save(); closeSheet(); render(); toast(isEdit ? 'Modifié' : (n.type === 'income' ? 'Revenu' : 'Dépense') + ' enregistré' + (n.type === 'income' ? '' : 'e') + (n.payment === 'deferred' ? ' · débit le ' + dateFR(n.dueDate).slice(0, 5) : ''));
       } catch (err) { alert(err.message); }
@@ -951,6 +954,7 @@ function txForm(type, opts = {}) {
     label: () => { drawStoreLearn(); if (!t && !F.touchedCat) { const g = guessCategory(val('label'), type, parseAmount(val('amount')) || 0); if (g && g.category !== val('category')) { sf().elements.category.value = g.category; sf().elements.subcategory.value = g.subcategory; $('#guessNote').textContent = g.rule ? '· règle automatique' : g.sameAmount ? '· même libellé et même montant qu’avant' : '· devinée d’après « ' + val('label') + ' »'; drawCats(); } else drawRule(); } else drawRule(); },
     gross: () => drawRent(),
     nxPer: () => updNx(),
+    repN: () => drawRep(),
     nxOther: el => { const k = Number(el.value); if (k >= 2 && k <= 120) { F.nx = k; sf().querySelectorAll('[data-group=nxm]').forEach(x => x.setAttribute('aria-pressed', 'false')); updNx(); } },
     amount: () => { drawRent(); updNx(); if (F.buys) F.amtAuto = !(parseAmount(val('amount')) > 0); updBuySum(); if (F.splits) { if (F.autoFirst !== false) F.splits[0].amount = Math.max(0, (parseAmount(val('amount')) || 0) - F.splits.slice(1).reduce((a, l) => a + (l.amount || 0), 0)); drawSplits(); } },
     'split-lbl': el => { F.splits[Number(el.dataset.i)].label = el.value; },
@@ -971,6 +975,7 @@ function txForm(type, opts = {}) {
     any: el => { if (el.name === 'date') F.dateTouched = true;
       if (/^bd\d+$/.test(el.name || '')) drawBuys();
       if (['account', 'date'].includes(el.name)) { drawPay(); if (F.buys) drawBuys(); }
+      if (el.name === 'repeat' || el.name === 'repN') drawRep();
       if (el.name === 'nx') { if (el.checked) { if (sf().elements.split) { sf().elements.split.checked = false; drawSplits(); } if (sf().elements.buys) { sf().elements.buys.checked = false; drawBuys(); } } drawNx(); }
       if (el.name === 'date') updNx();
       if (el.name === 'split') { if (el.checked && sf().elements.buys) { sf().elements.buys.checked = false; drawBuys(); } drawSplits(); }
