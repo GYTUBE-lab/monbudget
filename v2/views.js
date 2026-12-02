@@ -709,7 +709,7 @@ function txForm(type, opts = {}) {
    <label class="f">Note<input name="note" value="${esc(t?.note || '')}" placeholder="Facultatif"></label>
    <label class="toggle"><input type="checkbox" name="nextMonth" ${t?.budgetMonth && t.budgetMonth > t.date.slice(0, 7) ? 'checked' : ''}> Compter dans le budget du mois suivant</label>
    <label class="toggle"><input type="checkbox" name="planned" ${t && isPlanned(t) ? 'checked' : ''}> Prévue : pas encore passée sur le compte</label>
-   ${isEdit ? '' : `<label class="toggle"><input type="checkbox" name="repeat"> Revient chaque mois : en faire une échéance</label><div id="repBox" style="display:none;gap:10px;align-items:center;flex-wrap:wrap;padding-left:34px"><label class="f" style="flex:0 0 150px;margin:0">Nombre de fois <span class="tiny" style="font-weight:500">· celle-ci comprise</span><input name="repN" inputmode="numeric" placeholder="Sans fin"></label><span class="tiny" id="repInfo" style="flex:1">Vide = sans fin</span></div>`}
+   ${isEdit ? '' : `<label class="toggle"><input type="checkbox" name="repeat"> Revient chaque mois : en faire une échéance</label><div id="repBox" style="display:none;gap:10px;align-items:center;flex-wrap:wrap;padding-left:34px"><label class="f" style="flex:0 0 150px;margin:0">Nombre de fois <span class="tiny" style="font-weight:500">· celle-ci comprise</span><select name="repN"><option value="">Sans fin</option>${Array.from({ length: 59 }, (_, i) => i + 2).map(k => `<option value="${k}">${k} fois</option>`).join('')}</select></label><span class="tiny" id="repInfo" style="flex:1"></span></div>`}
   ${xferBox(false)}</div></details>${xferBox(true)}`;
   const foot = (isEdit ? `<button class="btn danger" data-act="del" aria-label="Supprimer">${ic('trash', 18)}</button>` : '') + `<button class="btn full" data-act="save">${isEdit ? 'Enregistrer' : type === 'income' ? 'Enregistrer le revenu' : 'Enregistrer la dépense'}</button>`;
   const F = { dateTouched: isEdit, type, splits: t?.splits ? t.splits.map(l => ({ ...l })) : null, guessed: false, autoFirst: t?.splits?.length ? false : true };
@@ -767,7 +767,7 @@ function txForm(type, opts = {}) {
     catch (err) { F.tkMsg = `<p class="alert">Lecture impossible : ${esc(err.message || String(err))}. Une connexion internet est nécessaire la première fois.</p>`; drawSplits(); }
   };
   const drawRep = () => { const box = $('#repBox'); if (!box) return; const e = sf().elements; box.style.display = e.repeat.checked ? 'flex' : 'none'; const k = parseInt(e.repN.value, 10), m0 = (val('date') || today()).slice(0, 7);
-    $('#repInfo').textContent = !e.repN.value.trim() ? 'Vide = sans fin, chaque mois à partir de ' + monthLabel(addMonths(m0, 1)).toLowerCase() : k >= 2 ? k + ' fois en tout : celle-ci, puis chaque mois jusqu’en ' + monthLabel(addMonths(m0, k - 1)).toLowerCase() : k === 1 ? '1 fois : pas d’échéance créée' : 'Indiquez un nombre (ex. 4)'; };
+    $('#repInfo').textContent = !e.repN.value ? 'Sans fin : chaque mois à partir de ' + monthLabel(addMonths(m0, 1)).toLowerCase() : k >= 2 ? k + ' fois en tout : celle-ci, puis chaque mois jusqu’en ' + monthLabel(addMonths(m0, k - 1)).toLowerCase() : k === 1 ? '1 fois : pas d’échéance créée' : 'Indiquez un nombre (ex. 4)'; };
   const NX_MORE = [10, 12, 18, 24, 36, 48, 60];
   const nxPlan = () => splitPlan(parseAmount(val('amount')) || 0, F.nx || 4, parseAmount(sf().elements.nxPer?.value || '') || 0, val('date') || today());
   const updNx = () => {
