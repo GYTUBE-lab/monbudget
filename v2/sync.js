@@ -133,16 +133,33 @@ const schedule = (ms = 1500) => { clearTimeout(timer); timer = setTimeout(sync, 
 function chipState() {
   if (!meta.enabled) return ['Activer Google Drive', 'off'];
   if (status) return [status, 'busy'];
-  if (!navigator.onLine) return [meta.dirty ? 'Hors connexion · envoi en attente' : 'Hors connexion', 'wait'];
+  if (!navigator.onLine) return [meta.dirty ? 'Hors connexion · envoi en attente' : 'Hors connexion', 'offline'];
   if (!token()) return [meta.dirty ? 'Reconnecter · envoi en attente' : 'Reconnecter Drive', 'warn'];
   if (meta.lastError) return [meta.lastError, 'warn'];
   if (meta.dirty) return ['Envoi en attente', 'wait'];
   return ['Drive à jour' + (meta.lastSync ? ' · ' + fmtTime(meta.lastSync) : ''), 'ok'];
 }
+/* Bande rouge en haut de toutes les pages quand Drive ne sauvegarde plus */
+function updateBar() {
+  const [, kind] = chipState(), show = kind === 'warn';
+  let b = document.getElementById('driveBar');
+  document.body.classList.toggle('drive-alert', show);
+  if (!show) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'driveBar'; b.className = 'drive-bar'; b.setAttribute('role', 'alert'); document.body.insertBefore(b, document.getElementById('app')); }
+  const choice = /choix/.test(meta.lastError || ''), cut = !token();
+  const what = cut ? 'Drive déconnecté' : choice ? 'Deux versions sur Drive' : 'Sauvegarde Drive en échec';
+  const sub = choice ? 'choix à faire' : meta.dirty ? 'saisies non sauvegardées' : 'sauvegarde arrêtée';
+  const btn = cut ? 'Reconnecter' : choice ? 'Choisir' : 'Réessayer';
+  const html = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 0 0 4.5 12 3.5 3.5 0 0 0 6 19z"/><path d="M3 3l18 18"/></svg><span class="grow">' + esc(what) + ' · <b>' + esc(sub) + '</b></span><button type="button" data-drive-bar>' + esc(btn) + '</button>';
+  if (b.innerHTML !== html) b.innerHTML = html;
+}
 function updateChip() {
+  updateBar();
   const c = document.getElementById('syncChip'); if (!c) return;
   const [text, kind] = chipState(); c.dataset.kind = kind;
-  c.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 0 0 4.5 12 3.5 3.5 0 0 0 6 19z"/>' + (kind === 'ok' ? '<path d="m9 14 2 2 4-4"/>' : '') + '</svg> ' + esc(text);
+  /* En rouge, la bande du haut donne le détail : la pastille reste courte pour ne pas couper le titre */
+  c.title = text; c.setAttribute('aria-label', 'Google Drive : ' + text);
+  c.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 0 0 4.5 12 3.5 3.5 0 0 0 6 19z"/>' + (kind === 'ok' ? '<path d="m9 14 2 2 4-4"/>' : kind === 'warn' ? '<path d="M3 3l18 18"/>' : '') + '</svg> ' + esc(kind === 'warn' ? 'Drive' : kind === 'offline' ? 'Hors connexion' : text);
   const p = document.getElementById('drivePanel'); if (p && !p.contains(document.activeElement)) p.innerHTML = drivePanelHTML();
 }
 function drivePanelHTML() {
@@ -150,6 +167,7 @@ function drivePanelHTML() {
   return `<div class="head"><h2>Google Drive</h2><span class="tiny b">${esc(text)}</span></div><p class="small" style="margin:8px 0 12px">Chaque modification est copiée dans « ${esc(FILE_NAME)} », séparé de la version actuelle. Si le cache est vidé ou sur un nouvel appareil, reconnectez-vous : tout revient.</p>${meta.lastSync ? `<p class="tiny" style="margin:0 0 12px">Dernière synchronisation : ${esc(new Date(meta.lastSync).toLocaleString('fr-FR'))}</p>` : ''}<div class="grid2">${on ? `<button class="btn" data-drive="sync">Synchroniser</button><button class="btn ghost" data-drive="logout">Déconnecter</button>` : `<button class="btn" data-drive="login" ${clientId() ? '' : 'disabled'}>Se connecter</button>${meta.enabled ? '<button class="btn ghost" data-drive="logout">Désactiver</button>' : ''}`}</div>${clientId() ? '' : '<p class="tiny neg" style="margin:10px 0 0">Identifiant client Google manquant dans config.js.</p>'}`;
 }
 document.addEventListener('click', async e => {
+  if (e.target.closest('[data-drive-bar]')) { window.driveChipClick(); return; }
   const b = e.target.closest('[data-drive]'); if (!b) return;
   const a = b.dataset.drive;
   if (a === 'login') { setMeta({ enabled: true }); login(false); }
