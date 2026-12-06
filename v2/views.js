@@ -271,6 +271,7 @@ function render() {
   app.innerHTML = h;
   window.updateChip?.();
   window.coursesMounted?.();
+  window.helpMounted?.();
 }
 function renderTabs() {
   const b = (tab, icon, label) => `<button data-act="tab" data-tab="${tab}" ${ui.tab === tab ? 'aria-current="page"' : ''}>${ic(icon)}${label}</button>`;
@@ -648,7 +649,7 @@ $('#picker').addEventListener('click', e => {
 const sheet = { el: null, acts: {}, onClose: null };
 function openSheet(title, body, foot, acts = {}, opts = {}) {
   const d = $('#sheet'); sheet.acts = acts; sheet.onClose = opts.onClose || null; sheet.inputs = {}; sheet.changes = {}; sheet.afterPress = null;
-  d.innerHTML = `<div class="sheet-in"><div class="sheet-head">${opts.back ? `<button class="x" data-act="${opts.back}" aria-label="Retour" style="background:none">${ic('l', 20, 2.2)}</button>` : ''}<h2>${title}</h2><button class="x" data-act="close" aria-label="Fermer">${ic('x', 18, 2.2)}</button></div><form class="sheet-body" id="sf" onsubmit="return false" novalidate>${body}</form>${foot ? `<div class="sheet-foot">${foot}</div>` : ''}</div>`;
+  d.innerHTML = `<div class="sheet-in"><div class="sheet-head">${opts.back ? `<button class="x" data-act="${opts.back}" aria-label="Retour" style="background:none">${ic('l', 20, 2.2)}</button>` : ''}<h2>${title}</h2>${window.helpForSheet ? window.helpForSheet(title) : ''}<button class="x" data-act="close" aria-label="Fermer">${ic('x', 18, 2.2)}</button></div><form class="sheet-body" id="sf" onsubmit="return false" novalidate>${body}</form>${foot ? `<div class="sheet-foot">${foot}</div>` : ''}</div>`;
   if (!d.open) d.showModal();
   d.querySelector('.sheet-body').scrollTop = 0;
   if (opts.focus) setTimeout(() => d.querySelector(opts.focus)?.focus(), 80);

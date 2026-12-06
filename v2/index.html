@@ -62,7 +62,13 @@ body.drive-alert .top{padding-top:16px}body.drive-alert .page-top{padding-top:14
 .cr-qty button{width:44px;height:46px;border:0;background:none;font:700 22px 'DM Sans',sans-serif;color:var(--ink)}.cr-qty span{min-width:30px;text-align:center;font-weight:700}
 .cr-row{gap:6px}.cr-mini{width:40px;height:40px;flex:none;border:0;border-radius:12px;background:var(--teal-l);color:var(--ink);font:700 18px 'DM Sans',sans-serif}
 .cr-bar{height:8px;border-radius:4px;background:var(--line);margin-top:10px;overflow:hidden}.cr-bar i{display:block;height:8px;border-radius:4px}
-#crPend{margin:0 0 12px}#crCam{margin:0 0 12px}#crTop{margin:0 0 12px}
+#crPend{margin:0 0 12px}
+.help-q{width:34px;height:34px;flex:none;border-radius:50%;border:2px solid currentColor;background:transparent;color:inherit;font:800 17px Outfit,sans-serif;display:grid;place-items:center;padding:0;cursor:pointer}
+.page-top .help-q{color:var(--teal)}.top .ctrls .help-q{margin-left:auto;width:38px;height:38px;background:rgba(255,255,255,.55)}.sheet-head .help-q{color:var(--teal);margin-left:auto;margin-right:6px}
+.help-q.new{animation:helpPulse 1.8s ease-out 3}@keyframes helpPulse{0%{box-shadow:0 0 0 0 rgba(224,97,60,.55)}100%{box-shadow:0 0 0 12px rgba(224,97,60,0)}}
+.help-d{font-size:16px;margin:0 0 12px;font-weight:600}.help-steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:8px;font-size:16px;line-height:1.45}
+.help-tips{margin-top:14px;background:var(--teal-l);border-radius:14px;padding:4px 14px}.help-tips p{margin:10px 0;font-size:15px;line-height:1.45}
+.help-item .ico{font:800 18px Outfit,sans-serif;color:var(--teal)}#crCam{margin:0 0 12px}#crTop{margin:0 0 12px}
 .seg.light button[aria-pressed=true]{background:#fff;box-shadow:0 1px 3px rgba(14,59,67,.12)}
 main{padding:0 16px;display:flex;flex-direction:column;gap:12px}
 .lift{margin-top:-40px}
@@ -325,6 +331,7 @@ body.t-due nav.tabs .plus{background:linear-gradient(140deg,#C9A75A,#8C6E2A);bor
 <script src="views.js"></script>
 <script src="sync.js"></script>
 <script src="courses.js"></script>
+<script src="help.js"></script>
 <script>
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',()=>{
   const had=!!navigator.serviceWorker.controller;

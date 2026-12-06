@@ -46,7 +46,7 @@ PAGES.courses = function () {
       <p class="tiny" style="margin:4px 6px">Code-barres et prix sont lus sur l’appareil. Seul le code-barres d’un article inconnu est envoyé à Open Food Facts (base publique et gratuite) pour trouver son nom.</p></main>`;
   }
   const modes = [['code', 'Code-barres'], ['etiq', 'Étiquette'], ['pave', 'Pavé']];
-  return subTop('Courses · ' + esc(c.store), `<button class="chip" data-cr="change-store" type="button">Changer</button>`) + `<main>
+  return subTop((c.store.length > 9 ? '' : 'Courses · ') + esc(c.store), `<button class="chip" data-cr="change-store" type="button">Changer</button>`) + `<main>
     <section class="card" id="crTop"></section>
     <div class="seg light cr-seg" role="group" aria-label="Mode de lecture">${modes.map(([k, l]) => `<button type="button" data-cr="mode" data-v="${k}" aria-pressed="${ui.crMode === k}">${l}</button>`).join('')}</div>
     <section id="crCam"></section>
@@ -96,6 +96,7 @@ function crDrawPend() {
   el.innerHTML = `${info}
     <div class="cr-pend-f"><label class="f">Article<input id="crName" value="${esc(p.name || '')}" placeholder="${p.code ? 'Nom de l’article' : 'Ex. Pain, pommes…'}" autocomplete="off"></label>
     <label class="f">Prix<input id="crPrice" inputmode="decimal" value="${p.price ? amountInput(p.price) : ''}" placeholder="0,00" autocomplete="off" class="cr-price"></label></div>
+    ${ui.crMode === 'code' && CR.stream && !p.price && !p.loading ? `<button class="btn full" data-cr="read-price" style="margin-top:10px">${ic('search', 18)} Lire le prix sur l’étiquette</button><p class="tiny" style="margin:4px 0 0;text-align:center">Visez l’étiquette du rayon avec la caméra, puis touchez le bouton.</p>` : ''}
     <div class="cr-pend-a"><div class="cr-qty" role="group" aria-label="Quantité"><button type="button" data-cr="qty" data-v="-1" aria-label="Moins">−</button><span id="crQty">×${p.qty || 1}</span><button type="button" data-cr="qty" data-v="1" aria-label="Plus">+</button></div>
     <button class="btn" data-cr="add" id="crAdd" style="flex:1">Ajouter</button></div>
     <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px">${ui.crMode === 'code' && p.code ? `<label class="link" style="cursor:pointer;font-size:14px">Prix changé ? Photo de l’étiquette<input type="file" accept="image/*" capture="environment" data-cr-file="etiq" class="visually-hidden"></label>` : '<span></span>'}<button class="link" data-cr="cancel" type="button">Annuler</button></div>`;
@@ -188,15 +189,15 @@ function crPickPrice(data) {
   }
   out.sort((a, b) => b.hgt - a.hgt); return out[0]?.v || 0;
 }
-async function crReadPrice(canvas) {
-  const b = $('#crRead'); if (b) { b.disabled = true; b.textContent = 'Lecture…'; }
+async function crReadPrice(canvas, btn) {
+  const b = btn || $('#crRead'), lbl = b?.innerHTML; if (b) { b.disabled = true; b.textContent = 'Lecture…'; }
   try {
     const w = await crOcr(), { data } = await w.recognize(canvas), v = crPickPrice(data);
     if (!CR.pending) CR.pending = { code: '', name: '', price: 0, qty: 1 };
     if (v) { CR.pending.price = v; CR.pending.note = ''; } else CR.pending.note = 'Prix non lu : rapprochez-vous de l’étiquette, ou tapez-le.';
     crDrawPend();
   } catch (e) { CR.msg = 'Lecture impossible : ' + (e.message || e) + '. Une connexion est nécessaire la première fois.'; crDrawCam(); }
-  finally { if (b) { b.disabled = false; b.innerHTML = ic('search', 18) + ' Lire le prix'; } }
+  finally { if (b && b.isConnected) { b.disabled = false; b.innerHTML = lbl; } }
 }
 async function crFromFile(file, kind) {
   if (!file) return;
@@ -246,7 +247,7 @@ document.addEventListener('click', e => {
       if (ui.crMode === 'pave') crCamOff(); crDrawCam(); crDrawPend(); break;
     case 'cam-on': crCamOn(); break;
     case 'cam-off': crCamOff(); crDrawCam(); break;
-    case 'read-price': { const v = $('#crVideo'); const cv = v && crFrame(v, false); if (!cv) break; if (CR.pending) CR.pending.name = $('#crName')?.value.trim() || CR.pending.name; crReadPrice(cv); break; }
+    case 'read-price': { const v = $('#crVideo'); const cv = v && crFrame(v, false); if (!cv) break; if (CR.pending) { CR.pending.name = $('#crName')?.value.trim() || CR.pending.name; CR.pending.price = parseAmount($('#crPrice')?.value || '') || CR.pending.price; } crReadPrice(cv, b); break; }
     case 'qty': { const p = CR.pending; if (!p) break; p.qty = Math.max(1, Math.min(99, (p.qty || 1) + Number(b.dataset.v))); $('#crQty').textContent = '×' + p.qty; crPendTotal(); break; }
     case 'add': crAdd(); break;
     case 'cancel': CR.pending = null; CR.last = ''; if (ui.crMode === 'pave') crPendNew({}); else crDrawPend(); { const h = $('#crHint'); if (h) h.textContent = ui.crMode === 'code' ? 'Visez le code-barres' : 'Cadrez le prix de l’étiquette'; } break;
@@ -271,3 +272,4 @@ window.coursesMounted = () => {
   if (ui.page === 'courses' && ui.tab === 'plus') crDrawAll();
   else { if (CR.stream) crCamOff(); CR.pending = null; if (CR.ocr) { CR.ocr.terminate().catch(() => {}); CR.ocr = null; } }
 };
+window.coursesMounted();
