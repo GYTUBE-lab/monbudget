@@ -50,6 +50,19 @@ body.drive-alert .top{padding-top:16px}body.drive-alert .page-top{padding-top:14
 .seg button[aria-pressed=true]{background:#fff;color:var(--ink);font-weight:700}
 .seg.light{background:var(--bg)}
 .seg.light button{color:var(--ink)}
+.cr-seg{margin:0 0 12px}.seg.light.cr-seg{background:var(--teal-l)}
+.cr-chips{display:flex;flex-wrap:wrap;gap:8px}.chip-b{min-height:44px;padding:0 14px;border-radius:22px;border:1.5px solid var(--field);background:#fff;color:var(--ink);font:600 15px 'DM Sans',sans-serif}
+.cr-cam{position:relative;border-radius:18px;overflow:hidden;background:#0f1c1a;aspect-ratio:4/3}.cr-cam video{width:100%;height:100%;object-fit:cover;display:block}
+.cr-frame{position:absolute;left:10%;right:10%;top:25%;bottom:25%;border:3px solid #6fe0b5;border-radius:16px;box-shadow:0 0 0 999px rgba(0,0,0,.25)}.cr-frame.wide{top:18%;bottom:18%}
+.cr-frame i{position:absolute;left:6%;right:6%;top:50%;height:2px;background:#6fe0b5;box-shadow:0 0 10px #6fe0b5}
+.cr-hint{position:absolute;left:0;right:0;bottom:8px;margin:0;text-align:center;color:#e6f2ef;font-size:14px;font-weight:600;text-shadow:0 1px 2px #000}
+.cr-cam-acts{display:flex;gap:8px;margin:10px 0}.cr-cam-acts .btn{flex:1}
+.cr-pend-f{display:grid;grid-template-columns:1fr 110px;gap:10px;margin-top:10px}.cr-price{font:800 20px Outfit,sans-serif!important;text-align:right}
+.cr-pend-a{display:flex;gap:10px;align-items:center;margin-top:10px}.cr-qty{display:flex;align-items:center;border:1.5px solid var(--field);border-radius:14px}
+.cr-qty button{width:44px;height:46px;border:0;background:none;font:700 22px 'DM Sans',sans-serif;color:var(--ink)}.cr-qty span{min-width:30px;text-align:center;font-weight:700}
+.cr-row{gap:6px}.cr-mini{width:40px;height:40px;flex:none;border:0;border-radius:12px;background:var(--teal-l);color:var(--ink);font:700 18px 'DM Sans',sans-serif}
+.cr-bar{height:8px;border-radius:4px;background:var(--line);margin-top:10px;overflow:hidden}.cr-bar i{display:block;height:8px;border-radius:4px}
+#crPend{margin:0 0 12px}#crCam{margin:0 0 12px}#crTop{margin:0 0 12px}
 .seg.light button[aria-pressed=true]{background:#fff;box-shadow:0 1px 3px rgba(14,59,67,.12)}
 main{padding:0 16px;display:flex;flex-direction:column;gap:12px}
 .lift{margin-top:-40px}
@@ -311,6 +324,7 @@ body.t-due nav.tabs .plus{background:linear-gradient(140deg,#C9A75A,#8C6E2A);bor
 <script src="app.js"></script>
 <script src="views.js"></script>
 <script src="sync.js"></script>
+<script src="courses.js"></script>
 <script>
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',()=>{
   const had=!!navigator.serviceWorker.controller;

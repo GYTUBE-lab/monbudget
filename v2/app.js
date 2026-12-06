@@ -170,6 +170,8 @@ function validate(s) {
   if (!Array.isArray(s.stores)) s.stores = [];
   if (!s.cash || typeof s.cash !== 'object' || Array.isArray(s.cash)) s.cash = {};
   if (!Array.isArray(s.cashCounts)) s.cashCounts = [];
+  if (!s.prices || typeof s.prices !== 'object' || Array.isArray(s.prices)) s.prices = {};
+  if (s.cart && (typeof s.cart !== 'object' || !Array.isArray(s.cart.items))) s.cart = null;
   if (!s.checks || typeof s.checks !== 'object' || Array.isArray(s.checks)) s.checks = {};
   if (!s.groups.some(g => g.id === 'perso')) s.groups.unshift({ id: 'perso', name: 'Vie courante', tab: false });
   s.budgets ||= {}; s.settings ||= {}; s.settings.bungalowRates ||= { Airbnb: 15, Booking: 17 };
@@ -724,7 +726,7 @@ function parseTicketText(text) {
   return { items: out, total, sum: out.reduce((a, i) => a + i.amount, 0) };
 }
 const TK_CATS = [
-  ['Hygiène et soins', /shamp|savon|gel douche|douche|dentif|brosse a dent|deo|deodor|coton|rasoir|mouchoir|papier toil|\bpq\b|couche|lingette|creme|parfum|maquill|serviette hyg|protege|soin/],
+  ['Hygiène et soins', /shamp|savon|gel douche|douche|dentif|brosse a dent|deo|deodor|coton|rasoir|mouchoir|papier toil|\bpq\b|couche|lingette|creme (?:hydrat|visage|main|corps|solaire|de jour|de nuit|anti)|parfum|maquill|serviette hyg|protege|soin/],
   ['Entretien de la maison', /lessive|javel|eponge|sac poub|poubelle|essuie|sopalin|vaisselle|nettoy|detach|adouciss|ampoule|\bpile|aluminium|\balu\b|film etir|wc |canard|desodor|insectic|allume/],
   ['Animaux', /croquette|patee|litiere|\bchat\b|\bchien\b|friskies|felix|whiskas|pedigree|sheba|purina/],
 ];
