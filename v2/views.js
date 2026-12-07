@@ -300,7 +300,8 @@ function homeMain(m, acc, g) {
   const missingAcc = activeAccounts().filter(a => a.opening == null && (!acc || a.id === acc));
   let h = `<section class="card hero"><div class="label">${acc ? 'Solde · ' + esc(accName(acc)) : 'Total des avoirs'} · au ${dateFR(today()).slice(0, 5)}</div><div class="big num">${money(hold.total)}</div>`;
   if (missingAcc.length) h += `<div class="tiny" style="margin-top:4px">Solde de départ manquant : ${missingAcc.map(a => esc(a.name)).join(', ')} · <button class="link" data-act="page" data-page="accounts">Compléter</button></div>`;
-  h += `<div class="grid3 split"><div><div class="tiny">Revenus</div><div class="b pos">+${moneyR(tot.income)}</div></div><div><div class="tiny">Dépenses</div><div class="b neg">−${moneyR(tot.expense)}</div></div><div><button type="button" class="cellbtn" data-act="reste-info" aria-label="Reste : explication"><span class="tiny">Reste <span class="info-dot">?</span></span><span class="b" style="display:block">${moneyR(tot.income - tot.expense)}</span></button></div></div></section>`;
+  const pl0 = plannedTotals(m, g, acc), pl = pl0.income || pl0.expense ? pl0 : null;
+  h += `<div class="grid3 split"><div><div class="tiny">Revenus</div><div class="b pos">+${moneyR(tot.income)}</div>${pl ? `<div class="prev">prévu +${moneyR(tot.income + pl.income)}</div>` : ''}</div><div><div class="tiny">Dépenses</div><div class="b neg">−${moneyR(tot.expense)}</div>${pl ? `<div class="prev">prévu −${moneyR(tot.expense + pl.expense)}</div>` : ''}</div><div><button type="button" class="cellbtn" data-act="reste-info" aria-label="Reste : explication"><span class="tiny">Reste <span class="info-dot">?</span></span><span class="b" style="display:block">${moneyR(tot.income - tot.expense)}</span>${pl ? `<span class="prev" style="display:block">prévu ${moneyR(tot.income + pl.income - tot.expense - pl.expense)}</span>` : ''}</button></div></div></section>`;
   /* Rappels */
   const due = dueList(m, acc).filter(d => d.date <= today() || m < cur);
   const cards = [...cardDues(m, acc), ...(m === cur ? cardDues(addMonths(m, 1), acc) : [])].filter(c => c.date >= today());
@@ -308,11 +309,11 @@ function homeMain(m, acc, g) {
   for (const c of cards.slice(0, 2)) rows.push(`<button class="row-item" data-act="page" data-page="card"><span class="ico c">${ic('card', 18)}</span><span class="grow"><span class="t" style="display:block">Carte différée${showAccounts() ? ' · ' + esc(accName(c.account)) : ''}</span><span class="s" style="display:block">Débit automatique le ${dateFR(c.date).slice(0, 5)} · ${c.count} achat${c.count > 1 ? 's' : ''}</span></span><span class="amt neg">−${money(c.amount)}</span></button>`);
   { const n = todoTx().filter(t => !acc || t.account === acc).length; if (n) rows.push(`<button class="row-item" data-act="triage">${cico(TODO_CAT)}<span class="grow"><span class="t" style="display:block">${n} opération${n > 1 ? 's' : ''} à catégoriser</span><span class="s" style="display:block">Touchez pour les classer une par une</span></span>${ic('r', 18)}</button>`); }
   if (due.length) rows.push(`<button class="row-item" data-act="tab" data-tab="due"><span class="ico w">${ic('clock', 18)}</span><span class="grow"><span class="t" style="display:block">${due.length} échéance${due.length > 1 ? 's' : ''} à confirmer</span><span class="s" style="display:block">Un appui sur ✓ quand c’est passé sur le compte</span></span>${ic('r', 18)}</button>`);
-  if (m === cur) { const ni = mainIncome(acc); if (ni) { const f = forecastAt(prevDay(ni.date), acc); rows.push(`<button class="row-item" data-act="reste-info"><span class="ico g">${ic('clock', 18)}</span><span class="grow"><span class="t" style="display:block">Avant ${esc(ni.label)}</span><span class="s" style="display:block">Ce qui restera la veille du ${dateFR(ni.date).slice(0, 5)} (revenu principal, ${money(ni.amount)})</span></span><span class="amt ${f.total < 0 ? 'neg' : ''}">${money(f.total)}</span></button>`); } }
+  if (m >= cur) { let ni = m === cur ? mainIncome(acc) : mainIncome(acc, prevDay(m + '-01')); if (ni && !ni.date.startsWith(m)) ni = null; if (ni) { const f = forecastAt(prevDay(ni.date), acc); rows.push(`<button class="row-item" data-act="reste-info"><span class="ico g">${ic('clock', 18)}</span><span class="grow"><span class="t" style="display:block">Avant ${esc(ni.label)}</span><span class="s" style="display:block">Ce qui restera la veille du ${dateFR(ni.date).slice(0, 5)} (revenu principal, ${money(ni.amount)})</span></span><span class="amt ${f.total < 0 ? 'neg' : ''}">${money(f.total)}</span></button>`); } }
   if (m >= cur) { const f = forecast(m, acc); rows.push(`<button class="row-item" data-act="tab" data-tab="due"><span class="ico g">${ic('cal', 18)}</span><span class="grow"><span class="t" style="display:block">Fin ${m === cur ? 'du mois' : 'de ' + esc(MONTHS[Number(m.slice(5)) - 1])} prévue</span><span class="s" style="display:block">Avec les échéances et la carte différée</span></span><span class="amt">${money(f.total)}</span></button>`); }
   if (rows.length) h += `<section class="card list">${rows.join('')}</section>`;
   /* Enveloppes */
-  const env = Object.entries(state.budgets).filter(([c, v]) => v > 0 && inView(c, g)).map(([c, v]) => ({ c, v, spent: tot.byCat['expense|' + c] || 0 })).sort((a, b) => b.spent / b.v - a.spent / a.v);
+  const env = Object.entries(state.budgets).filter(([c, v]) => v > 0 && inView(c, g)).map(([c, v]) => ({ c, v, spent: tot.byCat['expense|' + c] || 0, plan: pl0.byCat['expense|' + c] || 0 })).sort((a, b) => b.spent / b.v - a.spent / a.v);
   if (env.length) h += `<section class="card"><div class="head" style="margin-bottom:10px"><h2>Enveloppes</h2><button class="link" data-act="page" data-page="budgets">Tout voir</button></div>${env.slice(0, 4).map(e => envRow(e)).join('')}</section>`;
   /* Dernières opérations */
   const ops = monthTx(m, acc).filter(t => !isPlanned(t)).filter(t => t.treatment === 'transfer' || inView(t.category, g)).slice(0, 6);
@@ -320,8 +321,8 @@ function homeMain(m, acc, g) {
   return h;
 }
 function envRow(e) {
-  const pct = Math.min(100, Math.round(e.spent / e.v * 100)), over = e.spent > e.v;
-  return `<button class="row-item" style="flex-direction:column;align-items:stretch;gap:6px;border-top:0;padding:6px 0" data-act="budget" data-cat="${esc(e.c)}"><span class="head" style="font-size:14.5px"><span>${esc(e.c)}</span><span class="b ${over ? 'neg' : ''}">${moneyR(e.spent)} / ${moneyR(e.v)}</span></span><span class="bar"><i class="${over ? 'over' : ''}" style="width:${pct}%"></i></span>${over ? `<span class="tiny neg">Dépassé de ${moneyR(e.spent - e.v)}</span>` : ''}</button>`;
+  const plan = e.plan || 0, all = e.spent + plan, pct = Math.min(100, Math.round(e.spent / e.v * 100)), ppct = Math.max(0, Math.min(100, Math.round(all / e.v * 100)) - pct), over = e.spent > e.v, overP = !over && all > e.v;
+  return `<button class="row-item" style="flex-direction:column;align-items:stretch;gap:6px;border-top:0;padding:6px 0" data-act="budget" data-cat="${esc(e.c)}"><span class="head" style="font-size:14.5px"><span>${esc(e.c)}</span><span class="b ${over ? 'neg' : ''}">${moneyR(e.spent)} / ${moneyR(e.v)}</span></span><span class="bar"><i class="${over ? 'over' : ''}" style="width:${pct}%"></i>${ppct ? `<i class="plan${overP ? ' over' : ''}" style="width:${ppct}%"></i>` : ''}</span>${plan ? `<span class="prev">+ ${moneyR(plan)} prévu${overP ? ' · dépassera de ' + moneyR(all - e.v) : ' · resterait ' + moneyR(e.v - all)}</span>` : ''}${over ? `<span class="tiny neg">Dépassé de ${moneyR(e.spent - e.v)}</span>` : ''}</button>`;
 }
 function homeBungalow(m, acc) {
   const tot = monthTotals(m, 'bungalow', acc), y = m.slice(0, 4);
@@ -487,8 +488,8 @@ const PAGES = {
     return h + '</main>';
   },
   budgets() {
-    const tot = monthTotals(ui.month, 'all');
-    const rows = visibleCategories('expense').filter(c => c.kind === 'out').map(c => ({ c: c.name, v: state.budgets[c.name] || 0, spent: tot.byCat['expense|' + c.name] || 0 })).filter(e => e.v > 0 || e.spent > 0);
+    const tot = monthTotals(ui.month, 'all'), plt = plannedTotals(ui.month, 'all');
+    const rows = visibleCategories('expense').filter(c => c.kind === 'out').map(c => ({ c: c.name, v: state.budgets[c.name] || 0, spent: tot.byCat['expense|' + c.name] || 0, plan: plt.byCat['expense|' + c.name] || 0 })).filter(e => e.v > 0 || e.spent > 0);
     const withB = rows.filter(e => e.v > 0), without = rows.filter(e => !e.v);
     const sumB = withB.reduce((a, e) => a + e.v, 0), sumS = withB.reduce((a, e) => a + e.spent, 0);
     let h = subTop('Budgets') + `<main><div class="ctrls" style="justify-content:space-between">${monthNav(true)}<span class="small">Dépensé <b>${moneyR(sumS)}</b> / ${moneyR(sumB)}</span></div>`;

@@ -434,6 +434,19 @@ function twinFor(s, o, taken) {
       ? t.type === 'expense' && t.account === s.account && (t.transferId ? !s.toAccount || state.transactions.some(x => x.transferId === t.transferId && x.id !== t.id && x.account === s.toAccount) : t.treatment === 'transfer' || t.category === SYSTEM.transfer || /virement|epargne|livret/.test(norm(t.label)))
       : t.type === s.type && t.account === s.account && t.treatment !== 'transfer'));
 }
+/* Ce qui est encore prévu pour un mois (échéances non passées et opérations prévues), hors virements entre mes comptes */
+function plannedTotals(m, g = 'all', acc = '') {
+  const r = { income: 0, expense: 0, byCat: {} };
+  if (m < thisMonth()) return r;
+  const add = d => {
+    if (d.type === 'transfer' || d.tx?.treatment === 'transfer' || d.tx?.treatment === 'settlement') return;
+    const ps = d.tx?.splits?.length ? d.tx.splits.map(l => ({ category: l.category, amount: l.amount })) : [{ category: d.category, amount: d.amount }];
+    for (const q of ps) { if (q.category === OFF_CAT || !inView(q.category, g)) continue; r[d.type] += q.amount; const k = d.type + '|' + q.category; r.byCat[k] = (r.byCat[k] || 0) + q.amount; }
+  };
+  for (const d of dueList(m, acc)) if (!d.sched?.nextMonthBudget && !(d.tx?.budgetMonth && d.tx.budgetMonth !== m)) add(d);
+  const pm = addMonths(m, -1); if (pm >= thisMonth()) for (const d of dueList(pm, acc)) if (d.sched?.nextMonthBudget) add(d);
+  return r;
+}
 function dueList(month, acc = '') {
   const out = [], taken = new Set();
   for (const s of state.schedules) {
