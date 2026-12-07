@@ -43,7 +43,7 @@ const HELP = {
     'Chaque mois, elle apparaît ici toute seule.',
     'Quand elle est passée sur votre compte, touchez ✓.',
     'Le montant a changé ? Touchez la ligne pour le corriger.'],
-    tips: ['« Trouver mes abonnements » : l’appli repère les dépenses qui reviennent chaque mois et vous propose de les programmer.', '« Pas ce mois-ci » : pour sauter un mois.', 'Une pension versée en fin de mois peut compter pour le mois suivant : cochez « budget du mois suivant ».'], see: ['home', 'nx'] },
+    tips: ['« Trouver mes abonnements » : l’appli repère les dépenses qui reviennent chaque mois et vous propose de les programmer.', '« Pas ce mois-ci » : pour sauter un mois.', 'Un abonnement arrêté ? Dans sa fiche, choisissez « Dernière fois ». L’appli vous le propose aussi quand il n’est plus prélevé depuis 2 mois.', 'Une pension versée en fin de mois peut compter pour le mois suivant : cochez « budget du mois suivant ».'], see: ['home', 'nx'] },
   plus: { t: 'Les réglages', d: 'Tous les autres réglages et outils.', steps: [
     '« Mes comptes » : vos comptes, la caisse, les prêts.',
     '« Budgets » : une limite par catégorie chaque mois.',

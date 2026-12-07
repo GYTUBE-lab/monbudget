@@ -991,6 +991,23 @@ function findRecurring() {
   }
   return out.sort((a, b) => b.subs - a.subs || b.amount - a.amount);
 }
+/* Abonnement qui n'est plus prélevé : les 2 derniers mois couverts par l'import de la banque ne le contiennent pas */
+function stoppedSubs() {
+  const out = [], lastImp = {};
+  for (const t of state.transactions) if (t.importId && (!lastImp[t.account] || t.date > lastImp[t.account])) lastImp[t.account] = t.date;
+  for (const s of state.schedules) {
+    if (s.type !== 'expense' || s.custom?.length || (s.every || 1) !== 1 || norm(s.category || '') !== 'abonnements' || (s.end && s.end < thisMonth())) continue;
+    const li = lastImp[s.account]; if (!li) continue;
+    const limit = new Date(new Date(li) - 3 * 864e5).toISOString().slice(0, 10), occ = [];
+    for (let m = s.start, k = 0; m <= li.slice(0, 7) && k < 36; m = addMonths(m, 1), k++) for (const o of occurrences(s, m)) if (o.date <= limit && !isSkipped(s, o.date)) occ.push(o.date);
+    if (occ.length < 2) continue;
+    const [a, b] = occ.slice(-2); if (isDone(s, a) || isDone(s, b)) continue;
+    if (s.stillOn === b) continue;                                                         // déjà répondu « il continue » pour ce mois
+    const paid = occ.filter(d => isDone(s, d)), lastPaid = paid[paid.length - 1];
+    out.push({ s, missing: [a, b], end: lastPaid ? lastPaid.slice(0, 7) : addMonths(a.slice(0, 7), -1) });
+  }
+  return out;
+}
 function programRecurring(list) {
   for (const r of list) state.schedules.push({ id: uid(), label: r.label, match: r.match, amount: r.amount, type: 'expense', account: r.account, category: r.category, subcategory: r.subcategory, payment: r.payment || 'directDebit', day: r.day, every: 1, start: addMonths(r.last.slice(0, 7), 1), end: '', nextMonthBudget: false, skip: [] });
 }

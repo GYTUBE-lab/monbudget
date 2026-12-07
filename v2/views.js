@@ -412,6 +412,10 @@ function dueView() {
   if (next.length) h += `<div class="sec">À venir</div><section class="card list">${next.map(d => dueRow(d, false)).join('')}</section>`;
   for (const c of cards) { const ds = dayShort(c.date); h += `<button class="card row-item" data-act="page" data-page="card" style="background:var(--coral-l);border-radius:18px;padding:12px 14px"><span class="day" style="color:#7c2d12"><b style="color:#7c2d12">${ds.d}</b>${ds.m}</span><span class="grow"><span class="t" style="display:block">Carte différée${showAccounts() ? ' · ' + esc(accName(c.account)) : ''}</span><span class="s" style="display:block;color:#7c2d12">${c.date <= t0 ? 'Débitée' : 'Calculée seule'} · ${c.count} achat${c.count > 1 ? 's' : ''} du mois précédent</span></span><span class="amt neg">−${money(c.amount)}</span></button>`; }
   if (!past.length && !next.length && !cards.length) h += `<p class="empty">Rien de prévu ${ui.acc ? 'sur <b>' + esc(accName(ui.acc)) + '</b> ' : ''}ce mois-ci.<br>${ui.acc ? 'Chaque compte a ses propres échéances : « Nouvelle échéance » les ajoute à ce compte.' : 'Ajoutez vos prélèvements, crédits, salaire ou pension : ils apparaîtront chaque mois.'}</p>`;
+  for (const x of stoppedSubs().filter(x => !ui.acc || x.s.account === ui.acc)) {
+    const mm = x.missing.map(d => monthLabel(d.slice(0, 7)).split(' ')[0].toLowerCase()).join(' et ');
+    h += `<div class="alert" style="flex-wrap:wrap;gap:10px">${ic('search', 20)}<span style="flex:1;min-width:200px"><b>${esc(x.s.label)}</b> n’a pas été prélevé en ${mm}. L’abonnement est-il arrêté ?</span><div style="display:flex;gap:8px;width:100%"><button class="btn sm" data-act="sub-stop" data-id="${esc(x.s.id)}" data-end="${x.end}" style="flex:1">Oui, arrêté</button><button class="btn sm ghost" data-act="sub-keep" data-id="${esc(x.s.id)}" data-m="${x.missing[1]}" style="flex:1">Non, il continue</button></div></div>`;
+  }
   h += `<button class="btn dashed full" data-act="form" data-form="schedule">${ic('plus', 18, 2.4)} Nouvelle échéance</button>`;
   if (state.schedules.length) { const n = ui.acc ? state.schedules.filter(x => x.account === ui.acc || x.toAccount === ui.acc).length : state.schedules.length;
     h += `<button class="btn ghost full" data-act="sched-list">${ui.acc ? 'Échéances de ' + esc(accName(ui.acc)) + ' (' + n + ')' : 'Toutes mes échéances (' + n + ')'}</button>`; }
@@ -1710,6 +1714,8 @@ function act(name, b) {
     case 'due-ok': { const d = dueList(ui.month, ui.acc).find(x => x.key === b.dataset.key); if (!d) break; confirmDue(d, d.amount, d.date <= today() ? d.date : today()); save(); render(); toast('✓ ' + d.label + ' enregistré'); break; }
     case 'sched-list': schedulesList(); break;
     case 'subs-find': subsFind(); break;
+    case 'sub-stop': { const sc = state.schedules.find(x => x.id === b.dataset.id); if (!sc) break; sc.end = b.dataset.end < sc.start ? sc.start : b.dataset.end; save(); render(); toast(sc.label + ' arrêté : plus prévu après ' + monthLabel(sc.end).toLowerCase()); break; }
+    case 'sub-keep': { const sc = state.schedules.find(x => x.id === b.dataset.id); if (!sc) break; sc.stillOn = b.dataset.m; save(); render(); toast('Noté : ' + sc.label + ' continue'); break; }
     case 'loan': { const l = (state.loans || []).find(x => x.id === b.dataset.id); if (l) loanSheet(l); break; }
     case 'loan-new': loanForm(null); break;
     case 'budget': budgetSheet(b.dataset.cat); break;
