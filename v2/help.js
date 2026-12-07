@@ -44,7 +44,7 @@ const HELP = {
     'Quand elle est passée sur votre compte, touchez ✓.',
     'Le montant a changé ? Touchez la ligne pour le corriger.'],
     tips: ['« Pas ce mois-ci » : pour sauter un mois.', 'Une pension versée en fin de mois peut compter pour le mois suivant : cochez « budget du mois suivant ».'], see: ['home', 'nx'] },
-  plus: { t: 'Le menu Plus', d: 'Tous les autres réglages et outils.', steps: [
+  plus: { t: 'Les réglages', d: 'Tous les autres réglages et outils.', steps: [
     '« Mes comptes » : vos comptes, la caisse, les prêts.',
     '« Budgets » : une limite par catégorie chaque mois.',
     '« Bilan annuel » : votre année, mois par mois.',
@@ -98,7 +98,7 @@ const HELP = {
     tips: ['Si le téléphone est vidé ou changé, reconnectez-vous : tout revient.'], see: ['backup'] },
   import: { t: 'Importer le relevé de la banque', d: 'Ajouter d’un coup toutes les opérations de la banque.', steps: [
     'Sur le site de votre banque, téléchargez vos opérations en fichier « CSV ».',
-    'Dans Plus › Sauvegardes, touchez « Importer un relevé bancaire ».',
+    'Dans Réglages › Sauvegardes, touchez « Importer un relevé bancaire ».',
     'Choisissez le fichier, puis vérifiez le compte proposé.',
     'Touchez « Importer ». Les opérations déjà présentes ne sont pas ajoutées deux fois.',
     'Rangez ensuite les nouvelles opérations avec « À classer ».'],

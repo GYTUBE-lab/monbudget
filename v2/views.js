@@ -2,6 +2,7 @@
 'use strict';
 const I = (d, s = 22, w = 2) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const IC = {
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   print: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
   home: '<path d="M3 10.5 12 4l9 6.5V20H3z"/>', list: '<path d="M8 7h13M8 12h13M8 17h13M3.5 7h.01M3.5 12h.01M3.5 17h.01"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>', dots: '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>',
@@ -211,7 +212,7 @@ function triage(i = 0) {
   catPicker({ type: t.type, title: 'Classer l’opération', head, foot, todo: false,
     onPick: (c, s) => { const same = $('#cpSame')?.checked; if (rp && $('#cpRule')?.checked && c !== TODO_CAT && c !== OFF_CAT) addRule(rp.match, c, s, t.type, rp.amount); for (const x of [t, ...(same ? similar : [])]) { x.category = c; x.subcategory = s; if (x.splits) for (const l of x.splits) if (l.category === TODO_CAT) { l.category = c; l.subcategory = s; } } save(); render(); triage(i); return true; },
     acts: { skip: () => triage(i + 1), stop: () => { ui.triSession = null; d.close(); render(); },
-      del: () => { if (!confirm('Supprimer « ' + t.label + ' » (' + (t.type === 'income' ? '+' : '−') + money(t.amount) + ' le ' + dateFR(t.date).slice(0, 5) + ') ?' + (t.transferId ? '\nLes deux côtés du virement seront supprimés.' : '') + '\nAnnulable dans Plus › Sauvegardes.')) return; const L = state.transactions.filter(x => x.id === t.id || (t.transferId && x.transferId === t.transferId)); purgeTx(L, ui.triSession); save(); toast('Supprimée · annulable dans Plus › Sauvegardes'); triage(i); } } });
+      del: () => { if (!confirm('Supprimer « ' + t.label + ' » (' + (t.type === 'income' ? '+' : '−') + money(t.amount) + ' le ' + dateFR(t.date).slice(0, 5) + ') ?' + (t.transferId ? '\nLes deux côtés du virement seront supprimés.' : '') + '\nAnnulable dans Réglages › Sauvegardes.')) return; const L = state.transactions.filter(x => x.id === t.id || (t.transferId && x.transferId === t.transferId)); purgeTx(L, ui.triSession); save(); toast('Supprimée · annulable dans Réglages › Sauvegardes'); triage(i); } } });
 }
 /* Compte proposé dans les saisies : celui choisi en haut de l'écran, sinon le compte par défaut */
 const formAcc = () => { const a = ui.acc && accountById(ui.acc); return a && !a.archived ? a.id : defaultAccountId(); };
@@ -275,7 +276,7 @@ function render() {
 }
 function renderTabs() {
   const b = (tab, icon, label) => `<button data-act="tab" data-tab="${tab}" ${ui.tab === tab ? 'aria-current="page"' : ''}>${ic(icon)}${label}</button>`;
-  $('#tabs').innerHTML = `<div class="in">${b('home', 'home', 'Accueil')}${b('ops', 'list', 'Opérations')}<div><button class="plus" data-act="add" aria-label="Ajouter">${ic('plus', 26, 2.6)}</button></div>${b('due', 'cal', 'Échéances')}${b('plus', 'dots', 'Plus')}</div>`;
+  $('#tabs').innerHTML = `<div class="in">${b('home', 'home', 'Accueil')}${b('ops', 'list', 'Opérations')}<div><button class="plus" data-act="add" aria-label="Ajouter">${ic('plus', 26, 2.6)}</button></div>${b('due', 'cal', 'Échéances')}${b('plus', 'gear', 'Réglages')}</div>`;
 }
 const syncChip = () => `<button class="chip" id="syncChip" data-act="sync-chip" type="button">${ic('cloud', 16)} Google Drive</button>`;
 
@@ -418,7 +419,7 @@ const payLabel = p => ({ directDebit: 'Prélèvement', card: 'Carte', transfer: 
 function plusView() {
   const hold = holdings(); const pend = pendingDeferred().reduce((a, t) => a + defAmt(t), 0);
   const item = (page, icon, cls, t, s, right = ic('r', 18)) => `<button class="row-item" data-act="page" data-page="${page}"><span class="ico ${cls}">${ic(icon, 20)}</span><span class="grow"><span class="t" style="display:block">${t}</span><span class="s" style="display:block">${s}</span></span>${right}</button>`;
-  return `<div class="page-top"><div class="row"><h1>Plus</h1></div></div><main>
+  return `<div class="page-top"><div class="row"><h1>Réglages</h1></div></div><main>
   <section class="card list">${item('accounts', 'bank', '', 'Mes comptes', 'Soldes, banques, cartes, prêts et crédits', `<span class="amt">${moneyR(hold.total)}</span>`)}${item('card', 'card', 'c', 'Carte à paiement différé', 'Achats en attente de débit', pend ? `<span class="amt neg">${moneyR(pend)}</span>` : ic('r', 18))}${item('budgets', 'chart', 'w', 'Budgets (enveloppes)', 'Limites par catégorie')}${item('bilan', 'chart', 'g', 'Bilan annuel', 'Mois par mois, perso et bungalow')}${item('courses', 'cart', '', 'Mode Courses', crCart()?.items?.length ? 'Panier en cours · ' + crCount() + ' article' + (crCount() > 1 ? 's' : '') : 'Scanner les articles, total et budget en direct', crCart()?.items?.length ? `<span class="amt">${moneyR(crTotal())}</span>` : ic('r', 18))}</section>
   <section class="card list">${item('cats', 'tag', '', 'Catégories', 'Catégories et sous-catégories')}${item('backup', 'cloud', 'g', 'Sauvegardes et Google Drive', 'Import du relevé bancaire, export, restauration')}</section>
   <section class="card list">${item('help', 'help', '', 'Aide', 'Comment ça marche')}<div class="row-item"><span class="ico">${ic('phone', 20)}</span><span class="grow"><span class="t" style="display:block">Mon Budget v2</span><span class="s" style="display:block">Version d’essai, données séparées de la version actuelle</span></span></div></section></main>`;
@@ -535,7 +536,7 @@ const PAGES = {
   help() {
     const p = (t, s) => `<section class="card"><h2 style="margin-bottom:6px">${t}</h2><p class="small" style="margin:0;line-height:1.55">${s}</p></section>`;
     return subTop('Aide') + '<main>' + p('Ajouter une dépense', 'Touchez <b>+</b>, puis « Dépense ». Montant, où, catégorie (devinée d’après vos habitudes), payé avec : c’est tout. La date du jour et votre compte habituel sont remplis d’office ; « Changer » pour les modifier.') +
-      p('Carte à débit différé', 'Réglez une fois le compte (Plus › Mes comptes › Carte : Différée, jour du débit). Ensuite, chaque achat « Carte » est automatiquement ajouté au débit du mois suivant. Le solde baisse le jour du débit ; le budget compte la dépense le jour de l’achat.') +
+      p('Carte à débit différé', 'Réglez une fois le compte (Réglages › Mes comptes › Carte : Différée, jour du débit). Ensuite, chaque achat « Carte » est automatiquement ajouté au débit du mois suivant. Le solde baisse le jour du débit ; le budget compte la dépense le jour de l’achat.') +
       p('Échéances', 'Prélèvements, crédits, salaire, pension : créez-les une fois. Ils apparaissent chaque mois dans « Échéances ». Le jour venu, touchez ✓. Si le montant a changé, touchez la ligne pour le corriger, ou « Pas ce mois-ci ».') +
       p('Bungalow', 'Raccourci + › Revenu bungalow : canal (direct, Airbnb, Booking), dates, somme réellement reçue sur le compte. Le prix payé par le client est facultatif : il sert seulement à calculer la commission, qui est déjà déduite du virement (rien à saisir en plus). L’onglet Bungalow de l’accueil montre le bénéfice du mois et de l’année.') +
       p('Google Drive', 'Vos données sont copiées dans votre Google Drive (fichier « ' + ED.file + ' »). Si le cache est vidé, reconnectez-vous : tout revient.') + '</main>';
@@ -791,7 +792,7 @@ function txForm(type, opts = {}) {
     const sb = document.querySelector('#sheet [data-act=save]');
     if (!on) { box.innerHTML = ''; if (sb) sb.textContent = 'Enregistrer la dépense'; return; }
     F.nx ||= 4; const big = F.nx > 4;
-    box.innerHTML = `<div class="seg light" role="group" aria-label="Nombre de paiements">${[2, 3, 4].map(k => `<button type="button" data-group="nxn" data-v="${k}" aria-pressed="${F.nx === k}">${k}X</button>`).join('')}<button type="button" data-group="nxn" data-v="more" aria-pressed="${big}">${big ? F.nx + 'X' : 'Plus ›'}</button></div>
+    box.innerHTML = `<div class="seg light" role="group" aria-label="Nombre de paiements">${[2, 3, 4].map(k => `<button type="button" data-group="nxn" data-v="${k}" aria-pressed="${F.nx === k}">${k}X</button>`).join('')}<button type="button" data-group="nxn" data-v="more" aria-pressed="${big}">${big ? F.nx + 'X' : 'Réglages ›'}</button></div>
       ${big || F.nxMore ? `<div class="pills">${NX_MORE.map(k => `<button type="button" class="pill" data-group="nxm" data-v="${k}" aria-pressed="${F.nx === k}">${k}X</button>`).join('')}<label class="pill" style="display:inline-flex;align-items:center;gap:4px">Autre <input name="nxOther" inputmode="numeric" style="width:46px;border:0;background:transparent;font:inherit" placeholder="nb" value="${big && !NX_MORE.includes(F.nx) ? F.nx : ''}" aria-label="Autre nombre de paiements"></label></div>` : ''}
       <label class="f">Mensualité réelle <span class="tiny" style="font-weight:500">· facultatif, si crédit avec intérêts</span><input name="nxPer" inputmode="decimal" placeholder="Calculée : prix ÷ ${F.nx}"></label>
       <div id="nxList"></div>`;
@@ -1156,7 +1157,7 @@ function purgeSheet() {
     const b = document.querySelector('#sheet [data-act=save]'); if (b) { b.disabled = !L.length; b.textContent = L.length ? 'Effacer ' + L.length + ' opération' + (L.length > 1 ? 's' : '') : 'Rien à effacer'; }
   };
   openSheet('Effacer des opérations', body, `<button class="btn danger full" data-act="save">Effacer</button>`, {
-    save: () => { const L = purgeCandidates(opts()); if (!L.length) return; if (!confirm('Effacer ' + L.length + ' opération(s) ?\\nVous pourrez les remettre avec « Annuler le dernier effacement » (Plus › Sauvegardes).')) return; const n = purgeTx(L); save(); closeSheet(); render(); toast(n + ' opération(s) effacée(s) · annulable dans Sauvegardes'); }
+    save: () => { const L = purgeCandidates(opts()); if (!L.length) return; if (!confirm('Effacer ' + L.length + ' opération(s) ?\\nVous pourrez les remettre avec « Annuler le dernier effacement » (Réglages › Sauvegardes).')) return; const n = purgeTx(L); save(); closeSheet(); render(); toast(n + ' opération(s) effacée(s) · annulable dans Sauvegardes'); }
   });
   sheet.changes = { any: upd }; sheet.afterPress = upd; upd();
 }
@@ -1263,7 +1264,7 @@ function countSheet(accId) {
 }
 
 function transferForm() {
-  const accs = activeAccounts(); if (accs.length < 2) { alert('Il faut au moins deux comptes. Ajoutez-en un dans Plus › Mes comptes.'); return; }
+  const accs = activeAccounts(); if (accs.length < 2) { alert('Il faut au moins deux comptes. Ajoutez-en un dans Réglages › Mes comptes.'); return; }
   openSheet('Virement entre mes comptes', `<div class="grid2"><label class="f">Depuis<select name="from">${accOptions(formAcc())}</select></label><label class="f">Vers<select name="to">${accOptions(accs.find(a => a.id !== defaultAccountId())?.id)}</select></label></div><label class="f">Montant<input name="amount" inputmode="decimal" placeholder="0,00 €" style="font:700 22px Outfit,sans-serif;height:54px"></label><div class="grid2">${dateField('date', today(), 'date', 'Date')}<label class="f">Libellé<input name="label" placeholder="Facultatif"></label></div><label class="toggle"><input type="checkbox" name="auto"> <span><b>Virement automatique</b> <span class="tiny" style="font-weight:500">· revient chaque mois à cette date</span></span></label><p class="tiny" style="margin:0">Un virement entre vos comptes ne compte ni en dépense ni en revenu. À l’import du relevé, il est reconnu et n’est pas compté deux fois.</p>`, `<button class="btn full" data-act="save">Enregistrer le virement</button>`, {
     save: () => { try {
       const date = val('date'), amount = parseAmount(val('amount')), label = val('label').trim();
