@@ -14,7 +14,7 @@ const HELP = {
     'Tapez le montant, puis où ou quoi (ex. « Leclerc »).',
     'La catégorie est proposée toute seule. Touchez-en une autre si elle ne convient pas.',
     'Touchez « Enregistrer la dépense ».'],
-    tips: ['« Dicter » : dites par exemple « 25 euros Leclerc carte ».', '« Détailler le ticket » : un seul achat, plusieurs catégories (courses + produits ménagers).', '« Payé en plusieurs fois » : un achat en 3X, 4X, 10X… réparti sur les mois.'], see: ['nx', 'split', 'courses'] },
+    tips: ['Un abonnement (Abonnements) ? La case « Revient chaque mois » est cochée d’office : il sera prévu tous les mois.', '« Dicter » : dites par exemple « 25 euros Leclerc carte ».', '« Détailler le ticket » : un seul achat, plusieurs catégories (courses + produits ménagers).', '« Payé en plusieurs fois » : un achat en 3X, 4X, 10X… réparti sur les mois.'], see: ['nx', 'split', 'courses'] },
   nx: { t: 'Payer en plusieurs fois', d: 'Pour un achat payé en 3, 4, 10 fois ou plus.', steps: [
     'Ajoutez la dépense avec le prix total.',
     'Cochez « Payé en plusieurs fois ».',
@@ -43,7 +43,7 @@ const HELP = {
     'Chaque mois, elle apparaît ici toute seule.',
     'Quand elle est passée sur votre compte, touchez ✓.',
     'Le montant a changé ? Touchez la ligne pour le corriger.'],
-    tips: ['« Pas ce mois-ci » : pour sauter un mois.', 'Une pension versée en fin de mois peut compter pour le mois suivant : cochez « budget du mois suivant ».'], see: ['home', 'nx'] },
+    tips: ['« Trouver mes abonnements » : l’appli repère les dépenses qui reviennent chaque mois et vous propose de les programmer.', '« Pas ce mois-ci » : pour sauter un mois.', 'Une pension versée en fin de mois peut compter pour le mois suivant : cochez « budget du mois suivant ».'], see: ['home', 'nx'] },
   plus: { t: 'Les réglages', d: 'Tous les autres réglages et outils.', steps: [
     '« Mes comptes » : vos comptes, la caisse, les prêts.',
     '« Budgets » : une limite par catégorie chaque mois.',

@@ -411,6 +411,7 @@ function dueView() {
   h += `<button class="btn dashed full" data-act="form" data-form="schedule">${ic('plus', 18, 2.4)} Nouvelle échéance</button>`;
   if (state.schedules.length) { const n = ui.acc ? state.schedules.filter(x => x.account === ui.acc || x.toAccount === ui.acc).length : state.schedules.length;
     h += `<button class="btn ghost full" data-act="sched-list">${ui.acc ? 'Échéances de ' + esc(accName(ui.acc)) + ' (' + n + ')' : 'Toutes mes échéances (' + n + ')'}</button>`; }
+  { const rc = findRecurring().length; if (rc) h += `<button class="btn ghost full" data-act="subs-find">${ic('search', 18)} Trouver mes abonnements (${rc})</button>`; }
   if (done.length) h += `<details class="card more"><summary>Déjà passées ce mois-ci (${done.length}) ${ic('down', 18)}</summary><div>${done.map(t => txRow(t, true)).join('')}</div></details>`;
   return h + '</main>';
 }
@@ -714,12 +715,12 @@ function txForm(type, opts = {}) {
    <label class="f">Note<input name="note" value="${esc(t?.note || opts.note || '')}" placeholder="Facultatif"></label>
    <label class="toggle"><input type="checkbox" name="nextMonth" ${t?.budgetMonth && t.budgetMonth > t.date.slice(0, 7) ? 'checked' : ''}> Compter dans le budget du mois suivant</label>
    <label class="toggle"><input type="checkbox" name="planned" ${t && isPlanned(t) ? 'checked' : ''}> Prévue : pas encore passée sur le compte</label>
-   ${isEdit ? '' : `<div style="display:flex;align-items:center;gap:8px"><label class="toggle" style="flex:1;min-width:0"><input type="checkbox" name="repeat"> Revient chaque mois (échéance)</label><select name="repN" aria-label="Nombre de fois, celle-ci comprise" style="display:none;flex:0 0 auto;width:auto;height:36px;min-height:0;padding:0 28px 0 10px;font-size:15px;border-radius:10px"><option value="">Sans fin</option>${Array.from({ length: 59 }, (_, i) => i + 2).map(k => `<option value="${k}">${k} fois</option>`).join('')}</select></div><div id="repBox" style="display:none;padding-left:34px;margin-top:-6px"><span class="tiny" id="repInfo"></span></div>`}
+   ${isEdit && (t.recurringId || isPlanned(t) || t.treatment === 'transfer' || t.treatment === 'settlement' || t.transferId) ? '' : `<p class="tiny" id="repExist" style="display:none;margin:0"></p><div style="display:flex;align-items:center;gap:8px" id="repRow"><label class="toggle" style="flex:1;min-width:0"><input type="checkbox" name="repeat"> ${isEdit ? 'Revient chaque mois : le programmer' : 'Revient chaque mois (échéance)'}</label><select name="repN" aria-label="Nombre de fois, celle-ci comprise" style="display:none;flex:0 0 auto;width:auto;height:36px;min-height:0;padding:0 28px 0 10px;font-size:15px;border-radius:10px"><option value="">Sans fin</option>${Array.from({ length: 59 }, (_, i) => i + 2).map(k => `<option value="${k}">${k} fois</option>`).join('')}</select></div><div id="repBox" style="display:none;padding-left:34px;margin-top:-6px"><span class="tiny" id="repInfo"></span></div>`}
   ${xferBox(false)}</div></details>${xferBox(true)}`;
   const foot = (isEdit ? `<button class="btn danger" data-act="del" aria-label="Supprimer">${ic('trash', 18)}</button>` : '') + `<button class="btn full" data-act="save">${isEdit ? 'Enregistrer' : type === 'income' ? 'Enregistrer le revenu' : 'Enregistrer la dépense'}</button>`;
   const F = { dateTouched: isEdit, type, splits: t?.splits ? t.splits.map(l => ({ ...l })) : opts.splits ? opts.splits.map(l => ({ ...l })) : null, guessed: false, autoFirst: t?.splits?.length || opts.splits?.length ? false : true };
   const drawRent = () => { const box = $('#rentBox'); if (!box) return; const on = isRentIncome(val('category'), val('subcategory')) || !!t?.gross; box.style.display = on ? '' : 'none'; if (on) $('#rentNote').innerHTML = rentRecap(parseAmount(val('amount')) || 0, parseAmount(val('gross')) || 0, PLATFORMS.includes(val('subcategory')) ? val('subcategory') : 'plateforme'); };
-  const drawCats = () => { setTimeout(drawRule, 0); setTimeout(drawRent, 0); if (!t) setTimeout(() => { try { if (!val('label')) drawSug(); } catch { } }, 0);
+  const drawCats = () => { setTimeout(drawRule, 0); setTimeout(drawRent, 0); setTimeout(syncRep, 0); if (!t) setTimeout(() => { try { if (!val('label')) drawSug(); } catch { } }, 0);
     const cur = val('category'); const guess = guessCategory(val('label'), type, parseAmount(val('amount')) || 0);
     const chips = [...new Set([cur, guess?.category, ...topCategories(type, 4), ...(type === 'income' ? ['Pension', 'Salaire', 'Revenus divers', 'Bungalow · Revenus', 'Ventes diverses'] : ['Alimentation', 'Voiture & transport', 'Santé et mutuelle', 'Entretien de la maison', 'Loisirs et passions'])].filter(c => c && catByName(c) && !catByName(c).hidden))].slice(0, 6);
     const c = catByName(cur);
@@ -771,6 +772,14 @@ function txForm(type, opts = {}) {
     try { const text = await job(p => { const el = $('#tkProg'); if (el) el.textContent = 'Lecture de l’image… ' + p + ' %'; }); applyTicket(parseTicketText(text), src); }
     catch (err) { F.tkMsg = `<p class="alert">Lecture impossible : ${esc(err.message || String(err))}. Une connexion internet est nécessaire la première fois.</p>`; drawSplits(); }
   };
+  /* Abonnement : la case « programmer chaque mois » est cochée d'office, sauf s'il existe déjà une échéance qui lui ressemble */
+  const sameSched = () => { const e = sf().elements, amt = parseAmount(e.amount?.value || ''), lab = e.label?.value || '', acc = e.account?.value || t?.account;
+    return state.schedules.find(s => !s.paused && s.type === type && s.account === acc && Number.isSafeInteger(amt) && Math.abs(s.amount - amt) <= Math.max(100, s.amount * 0.1) && (labelScore(s.label, lab) > 0 || (s.match && labelScore(s.match, lab) > 0) || (e.subcategory?.value && s.subcategory === e.subcategory.value && s.category === e.category.value))); };
+  const syncRep = () => { const e = sf()?.elements; if (!e?.repeat) return; const ex = sameSched(), note = $('#repExist'), row = $('#repRow');
+    if (note) { note.style.display = ex ? '' : 'none'; note.textContent = ex ? 'Déjà programmé chaque mois : « ' + ex.label + ' », ' + money(ex.amount) + ', ' + daysLabel(ex) + '.' : ''; }
+    if (row) row.style.display = ex ? 'none' : 'flex';
+    if (ex) { e.repeat.checked = false; drawRep(); return; }
+    if (!F.repTouched) { e.repeat.checked = norm(e.category.value) === 'abonnements'; drawRep(); } };
   const drawRep = () => { const box = $('#repBox'); if (!box) return; const e = sf().elements; box.style.display = e.repeat.checked ? 'block' : 'none'; e.repN.style.display = e.repeat.checked ? '' : 'none'; const k = parseInt(e.repN.value, 10), m0 = (val('date') || today()).slice(0, 7);
     $('#repInfo').textContent = !e.repN.value ? 'Sans fin : chaque mois à partir de ' + monthLabel(addMonths(m0, 1)).toLowerCase() : k >= 2 ? k + ' fois en tout : celle-ci, puis chaque mois jusqu’en ' + monthLabel(addMonths(m0, k - 1)).toLowerCase() : k === 1 ? '1 fois : pas d’échéance créée' : 'Indiquez un nombre (ex. 4)'; };
   /* Suggestions de libellés (mêmes sur téléphone et PC) : les plus récents, filtrés par ce qui est tapé */
@@ -930,7 +939,8 @@ function txForm(type, opts = {}) {
         if (t?.transferId) { const others = state.transactions.filter(x => x.transferId === t.transferId && x.id !== t.id); if (others.some(o => o.account === n.account)) throw Error('Les deux côtés d’un virement doivent être sur deux comptes différents.'); for (const o of others) { o.amount = n.amount; o.date = n.date; o.label = n.label; } }
         upsertTx(n); if (!t && opts.onSaved) opts.onSaved(n);
         if (e.repeat?.checked && parseInt(e.repN?.value, 10) === 1) e.repeat.checked = false;
-        if (e.repeat?.checked) state.schedules.push({ id: uid(), label: n.label, amount: n.amount, type: n.type, account: n.account, category: n.category, subcategory: n.subcategory || '', payment: n.payment === 'deferred' ? 'card' : n.payment, day: Number(n.date.slice(8)), every: 1, start: addMonths(n.date.slice(0, 7), 1), end: (() => { const k = parseInt(e.repN?.value, 10); return k >= 2 ? addMonths(n.date.slice(0, 7), k - 1) : ''; })(), nextMonthBudget: !!n.budgetMonth, skip: [] });
+        const genericLbl = !labelKey(n.label) && n.subcategory;
+        if (e.repeat?.checked && !sameSched()) state.schedules.push({ id: uid(), label: genericLbl ? n.subcategory : n.label, ...(n.importId || genericLbl ? { match: n.bankLabel || n.label } : {}), amount: n.amount, type: n.type, account: n.account, category: n.category, subcategory: n.subcategory || '', payment: n.payment === 'deferred' ? 'card' : n.payment, day: Number(n.date.slice(8)), every: 1, start: addMonths(n.date.slice(0, 7), 1), end: (() => { const k = parseInt(e.repN?.value, 10); return k >= 2 ? addMonths(n.date.slice(0, 7), k - 1) : ''; })(), nextMonthBudget: !!n.budgetMonth, skip: [] });
         const c = catByName(n.category); if (n.subcategory && c && !c.subs.includes(n.subcategory)) c.subs.push(n.subcategory);
         save(); closeSheet(); render(); toast(isEdit ? 'Modifié' : (n.type === 'income' ? 'Revenu' : 'Dépense') + ' enregistré' + (n.type === 'income' ? '' : 'e') + (n.payment === 'deferred' ? ' · débit le ' + dateFR(n.dueDate).slice(0, 5) : ''));
       } catch (err) { alert(err.message); }
@@ -985,7 +995,9 @@ function txForm(type, opts = {}) {
     any: el => { if (el.name === 'date') F.dateTouched = true;
       if (/^bd\d+$/.test(el.name || '')) drawBuys();
       if (['account', 'date'].includes(el.name)) { drawPay(); if (F.buys) drawBuys(); }
+      if (el.name === 'repeat') F.repTouched = true;
       if (el.name === 'repeat' || el.name === 'repN') drawRep();
+      if (el.name === 'amount' || el.name === 'account') syncRep();
       if (el.name === 'nx') { if (el.checked) { if (sf().elements.split) { sf().elements.split.checked = false; drawSplits(); } if (sf().elements.buys) { sf().elements.buys.checked = false; drawBuys(); } } drawNx(); }
       if (el.name === 'date') updNx();
       if (el.name === 'split') { if (el.checked && sf().elements.buys) { sf().elements.buys.checked = false; drawBuys(); } drawSplits(); }
@@ -1380,6 +1392,20 @@ function scheduleForm(s) {
   sheet.afterPress = g => { if (g === 'stype' && !isT()) { const e = sf().elements; const cur = e.category.value; e.category.innerHTML = catOptions(cur, getPressed('stype')); drawSubs(); } if (g === 'every') drawMode(); drawType(); drawSum(); };
   drawSubs(); drawType(); drawMode(); drawSum();
 }
+/* Dépenses qui reviennent chaque mois, pas encore programmées : on coche, elles deviennent des échéances */
+function subsFind() {
+  const list = findRecurring();
+  if (!list.length) { toast('Aucune dépense régulière à programmer'); return; }
+  const row = r => `<label class="row-item" style="cursor:pointer"><input type="checkbox" name="r" value="${esc(r.key)}" ${r.subs ? 'checked' : ''} style="width:22px;height:22px;flex:none"><span class="grow"><span class="t" style="display:block">${esc(r.label)}</span><span class="s" style="display:block">${esc(r.category)}${r.subcategory ? ' › ' + esc(r.subcategory) : ''} · le ${r.day} · ${esc(accName(r.account))} · vu ${r.months} mois de suite</span></span><span class="amt">${money(-r.amount)}</span></label>`;
+  const body = `<p class="small" style="margin:0 0 10px">Ces dépenses reviennent chaque mois et ne sont pas encore dans vos échéances. Cochez celles à programmer : elles apparaîtront d’avance chaque mois, et l’import de la banque les cochera tout seul.</p>
+    <div id="subsF" class="card list" style="padding:0">${list.map(row).join('')}</div><p class="small b" id="subsTot" style="margin:10px 2px 0"></p>`;
+  const tot = () => { const k = new Set([...document.querySelectorAll('#subsF [name=r]:checked')].map(x => x.value)), sel = list.filter(r => k.has(r.key)), m = sel.reduce((a, r) => a + r.amount, 0);
+    $('#subsTot').textContent = sel.length ? sel.length + ' choisie' + (sel.length > 1 ? 's' : '') + ' : ' + money(m) + ' par mois, soit ' + money(m * 12) + ' par an.' : 'Rien de coché.'; const b = $('#sheet [data-act=go]'); if (b) b.disabled = !sel.length; return sel; };
+  openSheet('Trouver mes abonnements', body, `<button class="btn full" data-act="go">Programmer chaque mois</button>`, {
+    go: () => { const sel = tot(); if (!sel.length) return; programRecurring(sel); save(); closeSheet(); render(); toast(sel.length + ' échéance' + (sel.length > 1 ? 's' : '') + ' ajoutée' + (sel.length > 1 ? 's' : '')); }
+  });
+  $('#subsF').addEventListener('change', tot); tot();
+}
 function schedulesList(all = !ui.acc) {
   const sorted = [...state.schedules].sort((a, b) => schedDays(a)[0] - schedDays(b)[0]);
   const accs = activeAccounts().filter(a => all || a.id === ui.acc);
@@ -1389,9 +1415,11 @@ function schedulesList(all = !ui.acc) {
   const row = s => `<button class="row-item" data-act="edit-sched" data-id="${esc(s.id)}"><span class="day">${s.custom?.length ? `<b>${s.custom.length}</b>dates` : `<b>${schedDays(s).join(',')}</b>${s.every === 12 ? '/an' : s.every === 3 ? '/trim.' : '/mois'}`}</span><span class="grow"><span class="t" style="display:block">${esc(s.label)}</span><span class="s" style="display:block">${s.note ? esc(s.note) + ' · ' : ''}${s.type === 'transfer' ? 'Virement ' + esc(accName(s.account)) + ' → ' + esc(accName(s.toAccount)) : esc(s.category) + (showAccounts() ? ' · ' + esc(accName(s.account)) : '')}${s.end ? ' · jusqu’à ' + esc(monthLabel(s.end).toLowerCase()) : ''}</span></span><span class="amt ${s.type === 'income' ? 'pos' : s.type === 'transfer' ? '' : 'neg'}">${s.type === 'income' ? '+' : s.type === 'transfer' ? '⇄ ' : '−'}${money(s.amount)}</span></button>`;
   const body = (groups.length ? groups.map(([a, l]) => `${groups.length > 1 || all ? `<div class="sec" style="margin:4px 0 6px">${esc(a.name)} · ${l.length}</div>` : ''}<div class="card list" style="padding:0;margin-bottom:12px">${l.map(row).join('')}</div>`).join('') : `<p class="empty">Aucune échéance sur ${esc(accName(ui.acc))}.</p>`)
     + (ui.acc ? `<button type="button" class="btn ghost full" data-act="toggle-all">${all ? 'Seulement ' + esc(accName(ui.acc)) : 'Voir les échéances de tous les comptes'}</button>` : '');
-  openSheet(all ? 'Mes échéances' : 'Échéances · ' + esc(accName(ui.acc)), body, `<button class="btn full" data-act="new">${ic('plus', 18)} Nouvelle échéance</button>`, {
+  const st = subsTotal(), rc = findRecurring().length;
+  const head = (st.n ? `<div class="alert" style="margin-bottom:12px;background:var(--teal-l);color:var(--ink);border-color:transparent">${ic('cal', 20)}<span><b>Abonnements : ${money(st.month)} par mois</b>, soit ${money(st.year)} par an (${st.n}).</span></div>` : '') + (rc ? `<button type="button" class="btn ghost full" data-act="subs-find" style="margin-bottom:12px">${ic('search', 18)} Trouver mes abonnements (${rc})</button>` : '');
+  openSheet(all ? 'Mes échéances' : 'Échéances · ' + esc(accName(ui.acc)), head + body, `<button class="btn full" data-act="new">${ic('plus', 18)} Nouvelle échéance</button>`, {
     'toggle-all': () => schedulesList(!all),
-    'edit-sched': b => scheduleForm(state.schedules.find(x => x.id === b.dataset.id)), new: () => scheduleForm()
+    'edit-sched': b => scheduleForm(state.schedules.find(x => x.id === b.dataset.id)), new: () => scheduleForm(), 'subs-find': () => subsFind()
   });
 }
 /* Confirmer / corriger / modifier une échéance */
@@ -1589,7 +1617,7 @@ function importPreview(fileName, accId, res, txt, opt = {}) {
   const dateLbl = fresh.filter(i => /^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}$/.test(i.label.trim())).length;
   const warnLbl = dateLbl && dateLbl >= fresh.length / 3 ? `<p class="alert" style="display:block;border-color:#B23A2A"><b>Attention :</b> ${dateLbl} libellé(s) ressemblent à des dates. La colonne du libellé n’a peut-être pas été reconnue : n’importez pas, et envoyez une capture des titres de colonnes.</p>` : '';
   openSheet(opt.card ? 'Importer le relevé de carte' : 'Importer le relevé', (opt.card ? `<p class="alert" style="display:block">${ic('card', 18)} Relevé de la <b>carte différée</b> de « ${esc(accName(accId))} » : chaque nouvelle ligne devient un achat débité le ${accountById(accId)?.debitDay || 10} du mois suivant.</p>` : txt ? accBox : '') + warnLbl + body, fresh.length ? `<button class="btn full" data-act="ok" ${mismatch ? 'style="background:#B23A2A"' : ''}>Importer ${fresh.length} opération${fresh.length > 1 ? 's' : ''} dans « ${esc(accName(accId))} »</button>` : '', {
-    ok: () => { if (mismatch && !confirm('Ce fichier semble venir de ' + (bank === 'revolut' ? 'Revolut' : bank) + '. Importer quand même dans « ' + accName(accId) + ' » ?')) return; const b = commitImport(fileName, accId, items, opt); save(); closeSheet(); render(); toast(b.ids.length + ' opérations importées dans « ' + accName(accId) + (opt.card ? ' » (carte)' : ' »')); },
+    ok: () => { if (mismatch && !confirm('Ce fichier semble venir de ' + (bank === 'revolut' ? 'Revolut' : bank) + '. Importer quand même dans « ' + accName(accId) + ' » ?')) return; const b = commitImport(fileName, accId, items, opt); save(); closeSheet(); render(); toast(b.ids.length + ' opérations importées dans « ' + accName(accId) + (opt.card ? ' » (carte)' : ' »')); if (b.changed?.length) setTimeout(() => alert('Prix changés depuis le mois dernier :\n' + b.changed.map(c => '• ' + c.label + ' : ' + money(c.to) + ' au lieu de ' + money(c.from)).join('\n') + '\n\nPour garder le nouveau prix les mois suivants, modifiez l’échéance dans Échéances › Mes échéances.'), 400); },
     'imp-fix': () => reopen(bankAcc.id)
   });
   sheet.changes = { 'imp-acc2': el => reopen(el.value) };
@@ -1677,6 +1705,7 @@ function act(name, b) {
     case 'due-open': { const d = dueList(ui.month, ui.acc).find(x => x.key === b.dataset.key); if (d) dueSheet(d); break; }
     case 'due-ok': { const d = dueList(ui.month, ui.acc).find(x => x.key === b.dataset.key); if (!d) break; confirmDue(d, d.amount, d.date <= today() ? d.date : today()); save(); render(); toast('✓ ' + d.label + ' enregistré'); break; }
     case 'sched-list': schedulesList(); break;
+    case 'subs-find': subsFind(); break;
     case 'loan': { const l = (state.loans || []).find(x => x.id === b.dataset.id); if (l) loanSheet(l); break; }
     case 'loan-new': loanForm(null); break;
     case 'budget': budgetSheet(b.dataset.cat); break;

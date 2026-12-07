@@ -902,7 +902,7 @@ function analyseCSV(text, accId, opt = {}) {
     const cands = [...dueList(m, accId), ...dueList(addMonths(m, -1), accId), ...dueList(addMonths(m, 1), accId)]
       .filter(d => !used.has(d.key) && (d.type === 'transfer'
         ? ((it.type === 'expense' && d.account === accId) || (it.type === 'income' && d.toAccount === accId)) && Math.abs(new Date(d.date) - new Date(it.date)) <= 6 * 864e5 && d.amount === it.amount
-        : d.type === it.type && Math.abs(new Date(d.date) - new Date(it.date)) <= 12 * 864e5 && (d.amount === it.amount || Math.abs(d.amount - it.amount) <= d.amount * 0.25) && labelScore(it.label, d.label) > 0))
+        : d.type === it.type && Math.abs(new Date(d.date) - new Date(it.date)) <= 12 * 864e5 && (d.amount === it.amount || Math.abs(d.amount - it.amount) <= d.amount * 0.25) && (labelScore(it.label, d.label) > 0 || (d.sched?.match && labelScore(it.label, d.sched.match) > 0) || ((!labelKey(it.label) || !labelKey(d.sched?.match || d.label)) && d.amount === it.amount && Math.abs(new Date(d.date) - new Date(it.date)) <= 5 * 864e5))))
       .sort((a, b) => Math.abs(a.amount - it.amount) - Math.abs(b.amount - it.amount));
     if (cands[0]) { const d = cands[0]; used.add(d.key); it.due = d; it.category = d.category; it.subcategory = d.sched?.subcategory || d.tx?.subcategory || ''; }
   }
@@ -931,6 +931,7 @@ function commitImport(name, accId, items, opt = {}) {
     if (it.dup || it.manual) continue;
     if (it.due) {
       const d = it.due;
+      if (d.sched && d.type !== 'transfer' && it.amount !== d.amount) (batch.changed ||= []).push({ label: d.label, from: d.amount, to: it.amount });
       if (d.tx && !d.twin) { batch.restore.push(JSON.parse(JSON.stringify(d.tx))); delete d.tx.status; d.tx.amount = it.amount; d.tx.date = it.date; d.tx.importId = batch.id; if (d.tx.payment === 'deferred') d.tx.dueDate = dueDateFor(accountById(d.tx.account), it.date); }
       else if (d.twin) { const legs = d.tx.transferId ? state.transactions.filter(x => x.transferId === d.tx.transferId) : [d.tx], old = new Set(legs.map(x => x.id)); legs.forEach(x => batch.restore.push(JSON.parse(JSON.stringify(x)))); const t = confirmDue(d, it.amount, it.date); const now = t.transferId ? state.transactions.filter(x => x.transferId === t.transferId) : [t]; now.forEach(x => { x.importId = batch.id; if (!old.has(x.id)) batch.ids.push(x.id); }); }
       else { const t = confirmDue(d, it.amount, it.date); const all = t.transferId ? state.transactions.filter(x => x.transferId === t.transferId) : [t]; all.forEach(x => { x.importId = batch.id; batch.ids.push(x.id); }); }
@@ -951,6 +952,47 @@ function commitImport(name, accId, items, opt = {}) {
   }
   state.imports.unshift(batch); state.imports = state.imports.slice(0, 30);
   return batch;
+}
+/* ---------- Abonnements : ce qu'ils coûtent par mois, et ceux qui ne sont pas encore programmés ---------- */
+function schedMonthly(s) {
+  if (s.paused || (s.end && s.end < thisMonth())) return 0;
+  if (s.custom?.length) { const lim = addMonths(thisMonth(), 12); return Math.round(s.custom.filter(x => x.date.slice(0, 7) >= thisMonth() && x.date.slice(0, 7) < lim).reduce((a, x) => a + x.amount, 0) / 12); }
+  return Math.round(s.amount * schedDays(s).length / (s.every || 1));
+}
+function subsTotal() {
+  const l = state.schedules.filter(s => s.type === 'expense' && norm(s.category || '') === 'abonnements' && schedMonthly(s) > 0);
+  const m = l.reduce((a, s) => a + schedMonthly(s), 0); return { n: l.length, month: m, year: m * 12 };
+}
+const schedLike = (acc, amount, label, cat, sub) => state.schedules.find(s => !s.paused && s.type === 'expense' && s.account === acc && Math.abs(s.amount - amount) <= Math.max(100, s.amount * 0.1) &&
+  (labelScore(s.label, label) > 0 || (s.match && labelScore(s.match, label) > 0) || (sub && s.subcategory === sub && s.category === cat)));
+/* Dépenses qui reviennent chaque mois (même compte, même nom, même montant à 10 % près) sans échéance */
+function findRecurring() {
+  const from = addMonths(thisMonth(), -12), groups = new Map();
+  for (const t of state.transactions) {
+    if (t.type !== 'expense' || t.recurringId || isPlanned(t) || t.transferId || t.treatment === 'transfer' || t.treatment === 'settlement' || t.date.slice(0, 7) < from) continue;
+    const k = labelKey(t.label) || (t.subcategory ? 'sub:' + norm(t.subcategory) : ''); if (!k) continue;
+    const g = groups.get(t.account + '|' + k) || []; g.push(t); groups.set(t.account + '|' + k, g);
+  }
+  const out = [];
+  for (const g of groups.values()) {
+    g.sort((a, b) => a.date.localeCompare(b.date));
+    const clusters = [];
+    for (const t of g) { const c = clusters.find(c => Math.abs(c.ref - t.amount) <= Math.max(100, c.ref * 0.1)); if (c) { c.items.push(t); c.ref = t.amount; } else clusters.push({ ref: t.amount, items: [t] }); }
+    for (const c of clusters) {
+      const months = [...new Set(c.items.map(t => t.date.slice(0, 7)))].sort(); if (months.length < 2) continue;
+      if (months.length !== c.items.length) continue;                                         // plusieurs fois le même mois : pas un abonnement
+      const last = c.items[c.items.length - 1]; if (last.date.slice(0, 7) < addMonths(thisMonth(), -2)) continue; // arrêté depuis longtemps
+      const gaps = months.slice(1).map((m, i) => monthIndex(m) - monthIndex(months[i])); if (gaps.some(x => x !== 1)) continue;
+      if (schedLike(last.account, last.amount, last.label, last.category, last.subcategory)) continue;
+      const generic = !labelKey(last.label) && last.subcategory;
+      out.push({ key: last.id, account: last.account, label: generic ? last.subcategory : last.label, match: last.bankLabel || last.label, amount: last.amount, day: Number(last.date.slice(8)), category: last.category, subcategory: last.subcategory || '',
+        payment: last.payment === 'deferred' ? 'card' : last.payment, months: months.length, last: last.date, subs: norm(last.category || '') === 'abonnements' });
+    }
+  }
+  return out.sort((a, b) => b.subs - a.subs || b.amount - a.amount);
+}
+function programRecurring(list) {
+  for (const r of list) state.schedules.push({ id: uid(), label: r.label, match: r.match, amount: r.amount, type: 'expense', account: r.account, category: r.category, subcategory: r.subcategory, payment: r.payment || 'directDebit', day: r.day, every: 1, start: addMonths(r.last.slice(0, 7), 1), end: '', nextMonthBudget: false, skip: [] });
 }
 /* Effacer des opérations choisies (catégories, règles, comptes, échéances, prêts, budgets ne sont jamais touchés) */
 const hasTicket = t => !!(t.splits?.length || t.groupId);
