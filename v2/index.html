@@ -15,13 +15,14 @@
 <meta name="apple-mobile-web-app-title" content="Budget v2">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Outfit:wght@600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Outfit:wght@600;700&display=swap" rel="stylesheet">
 <style>
 :root{--teal:#0e5b66;--teal-d:#0a4850;--teal-l:#e1f0ef;--ink:#0e3b43;--muted:#3f6168;--bg:#eef6f5;--card:#fff;--line:#e3eeed;--field:#c9dcdb;--coral:#e0613c;--coral-l:#fde9e2;--pos:#0e6b4f;--pos-l:#dff1ea;--neg:#9a3412;--warn-l:#fff4d6;--warn:#6b4900;--danger:#a3251f;--r:18px;--nav:78px;color-scheme:light}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 'DM Sans',system-ui,-apple-system,'Segoe UI',sans-serif;-webkit-tap-highlight-color:transparent}
 h1,h2,h3,.big,.num{font-family:Outfit,'DM Sans',system-ui,sans-serif}
+h1,h2{font-family:'Bricolage Grotesque',Outfit,'DM Sans',system-ui,sans-serif;letter-spacing:-.2px}
 h1,h2,h3{margin:0}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;touch-action:manipulation}
@@ -74,7 +75,7 @@ main{padding:0 16px;display:flex;flex-direction:column;gap:12px}
 .lift{margin-top:-40px}
 .page-top{background:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
 .page-top .row{display:flex;align-items:center;gap:6px}
-.page-top h1{font-size:22px;flex:1}
+.page-top h1{font-size:24px;flex:1}
 .page-top .month{background:var(--bg)}.page-top .month button{color:var(--ink)}
 .month.light{background:#fff}.month.light button{color:var(--ink)}
 .page-top select{height:42px;border:0;border-radius:12px;background:var(--bg);font-weight:600;font-size:14px;padding:0 10px;min-width:0;flex:1}
@@ -316,6 +317,41 @@ body.t-due nav.tabs .plus{background:linear-gradient(140deg,#C9A75A,#8C6E2A);bor
   html:not(:has(body.t-home)):not(:has(body.t-due)):not(:has(body.t-plus)){background:#C9DCDC}
   body:not(.t-home):not(.t-due):not(.t-plus) .app{background:var(--bg)}
 }
+
+/* Boutons « à presser » : une ombre pleine dessous, le bouton s'enfonce au toucher */
+.btn{box-shadow:0 4px 0 #083f46;transition:transform .06s,box-shadow .06s}
+.btn:active:not(:disabled){transform:translateY(3px);box-shadow:0 1px 0 #083f46}
+.btn.ghost,.btn.dashed{box-shadow:0 3px 0 var(--field)}.btn.ghost:active:not(:disabled),.btn.dashed:active:not(:disabled){box-shadow:0 0 0 var(--field)}
+.btn.soft{box-shadow:0 3px 0 #b9dccd}.btn.danger{box-shadow:0 3px 0 #f0b4a8}.btn.sm{box-shadow:0 3px 0 #083f46}.btn.sm.ghost{box-shadow:0 2px 0 var(--field)}
+.btn:disabled{box-shadow:none}
+/* Le doré des bonnes nouvelles */
+:root{--gold:#E0A21B;--gold-l:#FBF0C9;--gold-d:#8A6408}
+/* Le colibri qui change d'humeur */
+.brand img{transition:transform .4s}.brand img.m-inquiet{transform:rotate(14deg) translateY(3px)}.brand img.m-content{transform:rotate(-12deg) translateY(-2px)}
+body:has(dialog[open]) .brand img{transform:rotate(5deg) scale(.95)}
+.mood{display:flex;align-items:center;gap:10px;border-radius:20px;padding:10px 6px 10px 10px;margin:0 0 12px;background:#fff;border:2px solid #CDE7DA;box-shadow:0 6px 20px rgba(14,59,67,.08)}
+.mood.m-inquiet{background:#FFF8EA;border-color:#F2C77A}.mood.m-content{background:var(--gold-l);border-color:#EFCF73}
+.mood-bird{position:relative;flex:none;width:66px;height:52px;display:grid;place-items:center}.mood-bird img{width:62px;height:auto;transition:transform .4s}
+.m-inquiet .mood-bird img{transform:rotate(16deg)}.m-content .mood-bird img{transform:rotate(-14deg)}
+.mood-bird svg{position:absolute;left:0;top:-6px;width:66px;height:28px;overflow:visible}
+.mood-t{display:block;font:800 16px 'Bricolage Grotesque',Outfit,sans-serif;color:#0b5a40}.m-inquiet .mood-t{color:#8A5200}.m-content .mood-t{color:var(--gold-d)}
+.mood-x{display:block;font-size:14px;line-height:1.35}.mood-x .link{font-size:14px;font-weight:700;padding:0}
+.mood-close{flex:none;width:44px;height:44px;border:0;background:none;color:var(--muted);display:grid;place-items:center;border-radius:12px}
+/* Réglages › Apparence */
+.look-opt{width:100%}.look-opt .s{white-space:normal!important;overflow:visible!important;text-overflow:clip!important}.look-sw{flex:none;width:40px;height:40px;border-radius:12px;border:1px solid var(--line)}
+.look-opt[aria-pressed=true]{background:var(--teal-l)}.look-r{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--gold);color:#fff}.look-opt[aria-pressed=false] .look-r{background:transparent;border:2px solid var(--field)}
+/* Thème Crème : fond crème uni, vert sapin, touche dorée */
+html:has(body.th-creme),body.th-creme{background:#FFF7EA!important;background-color:#FFF7EA!important;--bg:#FBF0DC;--teal:#1F4D3A;--teal-l:#EEF1E4;--line:#F0E5CF;--field:#E4D5B5;--ink:#1E2A22}
+body.th-creme .top,body.th-creme .page-top{background:#F6E9CF!important;color:#1E2A22!important;box-shadow:none!important;border-bottom:0;border-radius:0 0 28px 28px}
+body.th-creme .top *,body.th-creme .page-top *{color:inherit}
+body.th-creme .top select,body.th-creme .page-top select,body.th-creme .top .month,body.th-creme .page-top .month,body.th-creme .page-top .back{background:rgba(255,255,255,.7)!important}
+body.th-creme .top [aria-pressed=true]{background:#fff}
+body.th-creme .day{background:#1F4D3A!important}body.th-creme .day,body.th-creme .day b{color:#fff!important}
+body.th-creme .sec{color:#8A6408!important}
+body.th-creme nav.tabs{background:#FFFDF7}body.th-creme nav.tabs button[aria-current=page]{color:#1F4D3A!important}
+body.th-creme nav.tabs .plus{border-color:#FFF7EA}
+body.th-creme .btn{box-shadow:0 4px 0 #12301F}body.th-creme .btn.ghost,body.th-creme .btn.dashed,body.th-creme .btn.soft,body.th-creme .btn.danger{box-shadow:0 3px 0 var(--field)}
+body.th-creme .help-q{color:#1F4D3A}
 </style>
 </head>
 <body>
@@ -332,6 +368,7 @@ body.t-due nav.tabs .plus{background:linear-gradient(140deg,#C9A75A,#8C6E2A);bor
 <script src="sync.js"></script>
 <script src="courses.js"></script>
 <script src="help.js"></script>
+<script src="look.js"></script>
 <script>
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',()=>{
   const had=!!navigator.serviceWorker.controller;

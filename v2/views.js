@@ -273,6 +273,7 @@ function render() {
   window.updateChip?.();
   window.coursesMounted?.();
   window.helpMounted?.();
+  window.lookMounted?.();
 }
 function renderTabs() {
   const b = (tab, icon, label) => `<button data-act="tab" data-tab="${tab}" ${ui.tab === tab ? 'aria-current="page"' : ''}>${ic(icon)}${label}</button>`;
@@ -420,7 +421,7 @@ function plusView() {
   const hold = holdings(); const pend = pendingDeferred().reduce((a, t) => a + defAmt(t), 0);
   const item = (page, icon, cls, t, s, right = ic('r', 18)) => `<button class="row-item" data-act="page" data-page="${page}"><span class="ico ${cls}">${ic(icon, 20)}</span><span class="grow"><span class="t" style="display:block">${t}</span><span class="s" style="display:block">${s}</span></span>${right}</button>`;
   return `<div class="page-top"><div class="row"><h1>Réglages</h1></div></div><main>
-  <section class="card list">${item('accounts', 'bank', '', 'Mes comptes', 'Soldes, banques, cartes, prêts et crédits', `<span class="amt">${moneyR(hold.total)}</span>`)}${item('card', 'card', 'c', 'Carte à paiement différé', 'Achats en attente de débit', pend ? `<span class="amt neg">${moneyR(pend)}</span>` : ic('r', 18))}${item('budgets', 'chart', 'w', 'Budgets (enveloppes)', 'Limites par catégorie')}${item('bilan', 'chart', 'g', 'Bilan annuel', 'Mois par mois, perso et bungalow')}${item('courses', 'cart', '', 'Mode Courses', crCart()?.items?.length ? 'Panier en cours · ' + crCount() + ' article' + (crCount() > 1 ? 's' : '') : 'Scanner les articles, total et budget en direct', crCart()?.items?.length ? `<span class="amt">${moneyR(crTotal())}</span>` : ic('r', 18))}</section>
+  <section class="card list">${item('accounts', 'bank', '', 'Mes comptes', 'Soldes, banques, cartes, prêts et crédits', `<span class="amt">${moneyR(hold.total)}</span>`)}${item('card', 'card', 'c', 'Carte à paiement différé', 'Achats en attente de débit', pend ? `<span class="amt neg">${moneyR(pend)}</span>` : ic('r', 18))}${item('budgets', 'chart', 'w', 'Budgets (enveloppes)', 'Limites par catégorie')}${item('bilan', 'chart', 'g', 'Bilan annuel', 'Mois par mois, perso et bungalow')}${item('look', 'leaf', 'g', 'Apparence', state.settings.theme === 'creme' ? 'Thème Crème · colibri' : 'Thème Dégradés · colibri')}${item('courses', 'cart', '', 'Mode Courses', crCart()?.items?.length ? 'Panier en cours · ' + crCount() + ' article' + (crCount() > 1 ? 's' : '') : 'Scanner les articles, total et budget en direct', crCart()?.items?.length ? `<span class="amt">${moneyR(crTotal())}</span>` : ic('r', 18))}</section>
   <section class="card list">${item('cats', 'tag', '', 'Catégories', 'Catégories et sous-catégories')}${item('backup', 'cloud', 'g', 'Sauvegardes et Google Drive', 'Import du relevé bancaire, export, restauration')}</section>
   <section class="card list">${item('help', 'help', '', 'Aide', 'Comment ça marche')}<div class="row-item"><span class="ico">${ic('phone', 20)}</span><span class="grow"><span class="t" style="display:block">Mon Budget v2</span><span class="s" style="display:block">Version d’essai, données séparées de la version actuelle</span></span></div></section></main>`;
 }
