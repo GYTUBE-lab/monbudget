@@ -812,10 +812,9 @@ function txForm(type, opts = {}) {
   const updNx = (reset = true) => {
     const box = $('#nxList'); if (!box) return; if (reset) F.nxRows = null;
     const plan = nxPlan(), n = plan.length;
-    if (!parseAmount(val('amount')) && !parseAmount(sf().elements.nxPer?.value || '') && !F.nxRows) { box.innerHTML = '<p class="tiny" style="margin:0">Indiquez le prix total en haut.</p>'; return; }
     if (n > 24) { const row = (x, k) => `<div class="head small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span><b>${k + 1}/${n}</b> · ${dateFR(x.date)}</span><span class="b">−${money(x.amount)}</span></div>`;
       box.innerHTML = row(plan[0], 0) + row(plan[1], 1) + `<div class="tiny b" style="text-align:center;padding:6px 0;border-bottom:1px solid var(--line)">⋯ ${n - 3} mensualités de ${money(plan[2].amount)}</div>` + row(plan[n - 1], n - 1) + '<p class="tiny" id="nxSum" style="margin:6px 0 0"></p>'; nxSum(); return; }
-    box.innerHTML = `<p class="tiny b" style="margin:0 0 6px">Échéancier · recopiez les dates et montants donnés par le marchand (PayPal, magasin…)</p>` + plan.map((x, i) => `<div class="split-card"><div class="grid2" style="grid-template-columns:44px minmax(0,1.4fr) minmax(0,1fr);align-items:end"><span class="b" style="padding-bottom:12px">${i + 1}/${n}</span>${dateField('nd' + i, x.date, 'date', 'Date', false, true)}<label class="f">Montant<input data-input="nx-amt" data-i="${i}" inputmode="decimal" value="${x.amount ? amountInput(x.amount) : ''}" placeholder="0,00"></label></div></div>`).join('') + '<p class="tiny" id="nxSum" style="margin:6px 0 0"></p>';
+    box.innerHTML = `<p class="tiny b" style="margin:0 0 6px">Échéancier · tapez le prix total en haut, ou recopiez chaque paiement donné par le marchand (PayPal, site, magasin…)</p>` + plan.map((x, i) => `<div class="split-card"><div class="grid2" style="grid-template-columns:44px minmax(0,1.4fr) minmax(0,1fr);align-items:end"><span class="b" style="padding-bottom:12px">${i + 1}/${n}</span>${dateField('nd' + i, x.date, 'date', 'Date', false, true)}<label class="f">Montant<input data-input="nx-amt" data-i="${i}" inputmode="decimal" value="${x.amount ? amountInput(x.amount) : ''}" placeholder="0,00"></label></div></div>`).join('') + '<p class="tiny" id="nxSum" style="margin:6px 0 0"></p>';
     nxSum();
   };
   const drawNx = () => {
@@ -998,10 +997,13 @@ function txForm(type, opts = {}) {
     label: () => { drawSug(); drawStoreLearn(); if (!t && !F.touchedCat) { const g = guessCategory(val('label'), type, parseAmount(val('amount')) || 0); if (g && g.category !== val('category')) { sf().elements.category.value = g.category; sf().elements.subcategory.value = g.subcategory; $('#guessNote').textContent = g.rule ? '· règle automatique' : g.sameAmount ? '· même libellé et même montant qu’avant' : '· devinée d’après « ' + val('label') + ' »'; drawCats(); } else drawRule(); } else drawRule(); },
     gross: () => drawRent(),
     nxPer: () => updNx(),
-    'nx-amt': el => { nxOwn()[Number(el.dataset.i)].amount = parseAmount(el.value) || 0; nxSum(); },
+    'nx-amt': el => { const top = sf().elements.amount; if (F.nxTopAuto === undefined || !F.nxRows) F.nxTopAuto = !(parseAmount(top.value) > 0) || F.nxTopAuto === true;
+      const R = nxOwn(); R[Number(el.dataset.i)].amount = parseAmount(el.value) || 0;
+      if (F.nxTopAuto) { const sum = R.reduce((a, x) => a + (x.amount || 0), 0); top.value = sum ? amountInput(sum) : ''; }
+      nxSum(); },
     repN: () => drawRep(),
     nxOther: el => { const k = Number(el.value); if (k >= 2 && k <= 120) { F.nx = k; sf().querySelectorAll('[data-group=nxm]').forEach(x => x.setAttribute('aria-pressed', 'false')); updNx(); } },
-    amount: () => { drawRent(); updNx(); if (F.buys) F.amtAuto = !(parseAmount(val('amount')) > 0); updBuySum(); if (F.splits) { if (F.autoFirst !== false) F.splits[0].amount = Math.max(0, (parseAmount(val('amount')) || 0) - F.splits.slice(1).reduce((a, l) => a + (l.amount || 0), 0)); drawSplits(); } },
+    amount: () => { F.nxTopAuto = false; drawRent(); updNx(); if (F.buys) F.amtAuto = !(parseAmount(val('amount')) > 0); updBuySum(); if (F.splits) { if (F.autoFirst !== false) F.splits[0].amount = Math.max(0, (parseAmount(val('amount')) || 0) - F.splits.slice(1).reduce((a, l) => a + (l.amount || 0), 0)); drawSplits(); } },
     'split-lbl': el => { F.splits[Number(el.dataset.i)].label = el.value; },
     'buy-amt': el => { const i = Number(el.dataset.i), b = F.buys[i]; b.amount = parseAmount(el.value) || 0; updBuySum(); tkAutoFill(b, i); tkUpd(i); },
     'tk-amt': el => { const i = Number(el.dataset.i), j = Number(el.dataset.j), b = F.buys[i]; b.tk[j].amount = parseAmount(el.value) || 0; if (j === 0) b.tkAuto = false; else tkAutoFill(b, i); tkUpd(i); },
