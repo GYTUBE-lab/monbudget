@@ -213,6 +213,8 @@ const accountById = id => state.accounts.find(a => a.id === id);
 const activeAccounts = () => state.accounts.filter(a => !a.archived);
 const accName = id => accountById(id)?.name || 'Compte';
 const isDeferredAcc = a => a && a.card === 'differee';
+/* Libellé bancaire d'un achat par carte (pas le débit mensuel « facture carte ») */
+const CARD_LINE = /^(carte|cb|paiement (par )?(carte|cb)|achat (par )?(carte|cb)|carte bancaire)\b(?!.*\b(facture|releve|total des|debit mensuel)\b)/;
 function dueDateFor(acc, date) { return clampDay(addMonths(date.slice(0, 7), 1), acc?.debitDay || 10); }
 function defaultAccountId() {
   const d = state.settings.defaultAccount;
@@ -958,6 +960,8 @@ function commitImport(name, accId, items, opt = {}) {
     }
     const t = { id: uid(), account: accId, type: it.type, date: it.date, amount: it.amount, label: it.label, category: it.category, payment: it.type === 'income' ? 'transfer' : 'directDebit', importId: batch.id, _at: Date.now() };
     if (opt.card) { t.payment = 'deferred'; t.dueDate = dueDateFor(accountById(accId), it.date); }   // ligne du relevé de carte : achat débité le 10 suivant
+    else if (t.type === 'expense' && !it.settlement && CARD_LINE.test(norm(it.label))) { // achat par carte vu sur le relevé du compte
+      if (isDeferredAcc(accountById(accId))) { t.payment = 'deferred'; t.dueDate = dueDateFor(accountById(accId), it.date); } else t.payment = 'card'; }
     if (it.subcategory) t.subcategory = it.subcategory;
     if (it.note) t.note = it.note;
     if (it.settlement) t.treatment = 'settlement';
