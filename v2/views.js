@@ -2,6 +2,8 @@
 'use strict';
 const I = (d, s = 22, w = 2) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const IC = {
+  ptag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  atm: '<rect x="4" y="3" width="16" height="10" rx="2"/><path d="M8 17h8M10 21h4M12 6v4M10 8l2 2 2-2"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   print: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
   home: '<path d="M3 10.5 12 4l9 6.5V20H3z"/>', list: '<path d="M8 7h13M8 12h13M8 17h13M3.5 7h.01M3.5 12h.01M3.5 17h.01"/>', plus: '<path d="M12 5v14M5 12h14"/>',
@@ -684,9 +686,15 @@ const getPressed = group => sf().querySelector(`[data-group="${group}"][aria-pre
 
 /* Menu « + » */
 function addMenu() {
-  const big = (form, cls, icon, t, s) => `<button class="card row-item" data-act="form" data-form="${form}" style="background:${cls};border:0;min-height:76px"><span class="ico" style="background:#fff;color:${icon === 'minus' ? '#B23A2A' : icon === 'plus' ? '#137A55' : 'inherit'}">${ic(icon, 20, 2.6)}</span><span class="grow"><span class="t" style="display:block;font-size:17px">${t}</span><span class="s" style="display:block">${s}</span></span></button>`;
-  openSheet('Ajouter', `<button class="btn ghost full" data-act="form" data-form="dict" style="min-height:58px;font-size:16px">${ic('mic', 22)} Dicter une opération</button><div class="grid2">${big('expense', 'var(--coral-l)', 'minus', 'Dépense', 'Achat, facture')}${big('income', 'var(--pos-l)', 'plus', 'Revenu', 'Salaire, pension…')}</div><div class="sec">Raccourcis</div><div class="card list" style="padding:0">
-  ${[['cash', 'wallet', 'Caisse (espèces)', 'Entrée, sortie, comptage des billets et pièces'], ['courses', 'cart', 'Mode Courses', 'Scanner les articles : total et budget en direct'], ['cb', 'card', 'Achat carte bleue', state.accounts.some(a => !a.archived && isDeferredAcc(a)) ? 'Carte différée : débitée le 10 du mois suivant' : 'Dépense payée par carte'], ['atm', 'down', 'Retrait au distributeur', 'Banque → espèces, ne compte pas dans le budget'], ['sale', 'leaf', 'Vente', 'Objets d’occasion, brocante… avec rendu de monnaie'], ['bungalow', 'house', 'Revenu bungalow', 'Direct, Airbnb ou Booking : la somme reçue'], ['transfer', 'transfer', 'Virement entre mes comptes', 'Ne compte pas dans le budget'], ['schedule', 'cal', 'Nouvelle échéance', 'Prélèvement, crédit, salaire qui revient']].map(([f, i, t, s]) => `<button class="row-item" data-act="form" data-form="${f}"><span class="ico">${IC[i] ? ic(i, 20) : I(CI[i], 20)}</span><span class="grow"><span class="t" style="display:block">${t}</span><span class="s" style="display:block">${s}</span></span>${ic('r', 18)}</button>`).join('')}</div>`, '');
+  /* Grandes lignes colorées (choix B) : une couleur par raccourci, texte blanc, bouton « à presser » */
+  const big = (form, bg, sh, sign, t, s) => `<button type="button" class="add-big" data-act="form" data-form="${form}" style="background:${bg};box-shadow:0 4px 0 ${sh}"><span class="add-big-t">${sign} ${t}</span><span class="add-big-s">${s}</span></button>`;
+  const rows = [['cash', 'wallet', 'Caisse (espèces)', 'Entrée, sortie, comptage', '#5B3F8C', '#3A2660'], ['courses', 'cart', 'Mode Courses', 'Scanner, total en direct', '#3A5E7A', '#233E54'],
+    ['cb', 'card', 'Achat carte bleue', state.accounts.some(a => !a.archived && isDeferredAcc(a)) ? 'Débitée le 10 du mois suivant' : 'Dépense payée par carte', '#6B4C4C', '#463030'], ['atm', 'atm', 'Retrait distributeur', 'Ne compte pas dans le budget', '#466B67', '#2C4744'],
+    ['sale', 'ptag', 'Vente', 'Brocante, avec rendu de monnaie', '#80682F', '#57461C'], ['bungalow', 'house', 'Revenu bungalow', 'Direct, Airbnb ou Booking', '#44735A', '#2A4D3A'],
+    ['transfer', 'transfer', 'Virement', 'Entre mes comptes, hors budget', '#55547A', '#373654'], ['schedule', 'cal', 'Nouvelle échéance', 'Prélèvement, crédit, salaire', '#76475F', '#502E40']];
+  openSheet('Ajouter', `<button class="btn ghost full" data-act="form" data-form="dict" style="min-height:58px;font-size:16px">${ic('mic', 22)} Dicter une opération</button>
+    <div class="grid2" style="margin-top:12px">${big('expense', '#A9473A', '#6E2A20', '−', 'Dépense', 'Achat, facture')}${big('income', '#3F7A58', '#25503A', '+', 'Revenu', 'Salaire, pension…')}</div>
+    <div class="sec">Raccourcis</div><div class="add-rows">${rows.map(([f, i, t, sub, bg, sh]) => `<button type="button" class="add-row" data-act="form" data-form="${f}" style="background:${bg};box-shadow:0 4px 0 ${sh}"><span class="add-ico">${IC[i] ? ic(i, 20) : I(CI[i], 20)}</span><span class="grow"><span class="add-t">${t}</span><span class="add-s">${sub}</span></span>${ic('r', 18)}</button>`).join('')}</div>`, '');
 }
 
 /* Dépense / revenu en 4 champs */
