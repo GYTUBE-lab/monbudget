@@ -232,6 +232,16 @@ const accOptions = (sel, all = false, archived = false) => (all ? `<option value
 const catOptions = (sel, type) => { const groups = Object.fromEntries(groupsList().map(g => [g.id, g.name])); return Object.entries(groups).map(([g, l]) => { const cs = visibleCategories(type).filter(c => c.group === g || (g === 'perso' && !groups[c.group])); return cs.length ? `<optgroup label="${l}">${cs.map(c => `<option ${c.name === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>` : ''; }).join('') + (sel && !visibleCategories(type).some(c => c.name === sel) ? `<option selected>${esc(sel)}</option>` : ''); };
 const monthNav = (light = false) => `<div class="month${light ? ' light' : ''}"><button data-act="month" data-d="-1" aria-label="Mois précédent">${ic('l', 16, 2.4)}</button><span>${esc(monthLabel(ui.month))}</span><button data-act="month" data-d="1" aria-label="Mois suivant">${ic('r', 16, 2.4)}</button></div>`;
 const showAccounts = () => activeAccounts().length > 1;
+/* Badge « comment c'est payé » : le nom de l'opération reste l'enseigne */
+function payBadge(t) {
+  if (t.treatment === 'transfer' || t.treatment === 'settlement' || t.transferId) return '';
+  const s = t.recurringId && state.schedules.find(x => x.id === t.recurringId), via = t.via || s?.via;
+  if (s?.splitN) return `<span class="pb nx">${s.splitN}X${via ? ' · ' + esc(via) : ''}</span>`;
+  if (t.type === 'income') return '';
+  const m = { deferred: 'Carte différée → ' + (t.dueDate ? dateFR(t.dueDate).slice(0, 5) : ''), card: isDeferredAcc(accountById(t.account)) ? 'Carte immédiate' : 'Carte', directDebit: 'Prélèvement', cash: 'Espèces', cheque: 'Chèque' }[t.payment];
+  return m ? `<span class="pb">${m}</span>` : '';
+}
+const stp = n => `<span class="stp" aria-hidden="true">${n}</span>`;
 function txRow(t, showDate = false) {
   const bits = [];
   if (isPlanned(t)) bits.push('<b>Prévue le ' + dateFR(t.date).slice(0, 5) + ' · pas encore passée</b>');
@@ -240,10 +250,9 @@ function txRow(t, showDate = false) {
   if (commissionOf(t)) bits.push('client ' + money(t.gross) + ' · commission ' + money(commissionOf(t)));
   if (t.note && t.treatment !== 'transfer' && t.treatment !== 'settlement') bits.push(esc(t.note));
   if (showAccounts()) bits.push(esc(accName(t.account)));
-  if (t.payment === 'deferred') bits.push('carte différée → ' + dateFR(t.dueDate).slice(0, 5));
-  { const st = storeOf(t); if (st && t.treatment !== 'transfer' && t.treatment !== 'settlement') { if (bits.length) bits[0] += ' › <b>' + esc(st) + '</b>'; else bits.push('<b>' + esc(st) + '</b>'); } }
+  { const st = storeOf(t); if (st && norm(st) !== norm(t.label).replace(/\s+\d+\/\d+$/, '') && t.treatment !== 'transfer' && t.treatment !== 'settlement') { if (bits.length) bits[0] += ' › <b>' + esc(st) + '</b>'; else bits.push('<b>' + esc(st) + '</b>'); } }
   if (isChecked(t)) bits.unshift('<span class="chk" title="Pointée avec le relevé">✓ pointée</span>');
-  return `<button class="row-item" data-act="edit-tx" data-id="${esc(t.id)}">${txIcon(t)}<span class="grow"><span class="t" style="display:block">${esc(t.label)}</span><span class="s" style="display:block">${bits.join(' · ')}</span></span><span class="amt ${amtCls(t)}"${isPlanned(t) ? ' style="opacity:.5"' : ''}>${t.type === 'income' ? '+' : '−'}${money(t.amount)}</span></button>`;
+  return `<button class="row-item" data-act="edit-tx" data-id="${esc(t.id)}">${txIcon(t)}<span class="grow"><span class="t" style="display:block">${esc(t.label)}</span><span class="s" style="display:block">${payBadge(t)}${payBadge(t) ? ' ' : ''}${bits.join(' · ')}</span></span><span class="amt ${amtCls(t)}"${isPlanned(t) ? ' style="opacity:.5"' : ''}>${t.type === 'income' ? '+' : '−'}${money(t.amount)}</span></button>`;
 }
 
 function pointRow(t) {
@@ -369,6 +378,8 @@ function opsView() {
   if (!q) h += `<div class="row">${monthNav()}${showAccounts() ? `<select data-change="acc" aria-label="Compte">${accOptions(ui.acc, true)}</select>` : ''}</div>`;
   h += `<label class="row" style="border:1px solid var(--field);border-radius:12px;padding:0 12px;height:46px;color:var(--muted)">${ic('search', 18)}<span class="visually-hidden">Rechercher</span><input id="q" data-input="q" value="${esc(ui.q)}" placeholder="Rechercher : libellé, catégorie, ou un montant (ex. 24)" style="flex:1;border:0;outline:none;font-size:16px;background:transparent;min-width:0" autocomplete="off">${ui.q ? `<button class="link" data-act="clear-q">Effacer</button>` : ''}</label>`;
   h += `<div class="pills">${f('all', 'Toutes')}${f('expense', 'Dépenses')}${f('income', 'Revenus')}${f('planned', 'Prévues' + (nPlanned ? ' · ' + nPlanned : ''))}${hasDef || ui.ops === 'deferred' ? f('deferred', 'Carte différée') : ''}${ui.point || ui.ops === 'unchecked' ? f('unchecked', 'Non pointées · ' + nUnchk) : ''}${nTodo || ui.ops === 'todo' ? f('todo', 'À classer · ' + nTodo) : ''}</div>${nTodo ? `<button class="btn ghost full" data-act="triage" style="margin-top:8px">${cico(TODO_CAT, true)} Classer ${todoTx().length > 1 ? 'les ' + todoTx().length + ' opérations' : 'l’opération'} à catégoriser</button>` : ''}</div><main>`;
+  if (!q && !ui.point) { const hl = harmonizeList(); let off = ''; try { off = localStorage.getItem(ED.key + '-harmo-off') || ''; } catch { }
+    if (hl.length && off !== String(hl.length)) h += `<section class="card" style="padding:10px 12px;display:flex;gap:10px;align-items:center;background:#fff6e5;border:1px solid #f0d49a"><span style="font-size:20px" aria-hidden="true">✨</span><span class="grow" style="font-size:13.5px"><b>${hl.length} nom${hl.length > 1 ? 's' : ''} à harmoniser</b><span class="tiny" style="display:block">${hl.slice(0, 3).map(x => '« ' + esc(x.t.label) + ' »').join(', ')}${hl.length > 3 ? '…' : ''}</span></span><button class="btn small" data-act="harmo">Voir</button><button class="x" data-act="harmo-off" data-v="${hl.length}" aria-label="Masquer" style="background:none">${ic('x', 16)}</button></section>`; }
   if (q) h += `<p class="small" style="margin:0">${list.length} résultat${list.length > 1 ? 's' : ''} sur tous les mois${byAmount ? ' · montant ' + (qa.includes(',') ? esc(qa) + '…' : 'de ' + esc(qa) + ',00 à ' + esc(qa) + ',99') + ' €' : ''}</p>`;
   if (ui.ops === 'deferred' && list.length) {
     const buys = list.filter(t => t.payment === 'deferred'), tot = buys.reduce((a, t) => a + (t.type === 'income' ? -t.amount : t.amount), 0), dues = [...new Set(buys.map(t => t.dueDate))].sort();
@@ -433,7 +444,7 @@ function plusView() {
   const hold = holdings(); const pend = pendingDeferred().reduce((a, t) => a + defAmt(t), 0);
   const item = (page, icon, cls, t, s, right = ic('r', 18)) => `<button class="row-item" data-act="page" data-page="${page}"><span class="ico ${cls}">${ic(icon, 20)}</span><span class="grow"><span class="t" style="display:block">${t}</span><span class="s" style="display:block">${s}</span></span>${right}</button>`;
   return `<div class="page-top"><div class="row"><h1>Réglages</h1></div></div><main>
-  <section class="card list">${item('accounts', 'bank', '', 'Mes comptes', 'Soldes, banques, cartes, prêts et crédits', `<span class="amt">${moneyR(hold.total)}</span>`)}${item('card', 'card', 'c', 'Carte à paiement différé', 'Achats en attente de débit', pend ? `<span class="amt neg">${moneyR(pend)}</span>` : ic('r', 18))}${item('budgets', 'chart', 'w', 'Budgets (enveloppes)', 'Limites par catégorie')}${item('bilan', 'chart', 'g', 'Bilan annuel', 'Mois par mois, perso et bungalow')}${item('look', 'leaf', 'g', 'Apparence', state.settings.theme === 'creme' ? 'Thème Crème · colibri' : 'Thème Dégradés · colibri')}${item('courses', 'cart', '', 'Mode Courses', crCart()?.items?.length ? 'Panier en cours · ' + crCount() + ' article' + (crCount() > 1 ? 's' : '') : 'Scanner les articles, total et budget en direct', crCart()?.items?.length ? `<span class="amt">${moneyR(crTotal())}</span>` : ic('r', 18))}</section>
+  <section class="card list">${item('accounts', 'bank', '', 'Mes comptes', 'Soldes, banques, cartes, prêts et crédits', `<span class="amt">${moneyR(hold.total)}</span>`)}${item('card', 'card', 'c', 'Carte à paiement différé', 'Achats en attente de débit', pend ? `<span class="amt neg">${moneyR(pend)}</span>` : ic('r', 18))}${item('budgets', 'chart', 'w', 'Budgets (enveloppes)', 'Limites par catégorie')}${item('bilan', 'chart', 'g', 'Bilan annuel', 'Mois par mois, perso et bungalow')}${`<button class="row-item" data-act="harmo"><span class="ico g">${ic('ptag', 20)}</span><span class="grow"><span class="t" style="display:block">Harmoniser les noms</span><span class="s" style="display:block">Le nom = l’enseigne (TotalEnergies, Carrefour…)</span></span>${ic('r', 18)}</button>` + item('look', 'leaf', 'g', 'Apparence', state.settings.theme === 'creme' ? 'Thème Crème · colibri' : 'Thème Dégradés · colibri')}${item('courses', 'cart', '', 'Mode Courses', crCart()?.items?.length ? 'Panier en cours · ' + crCount() + ' article' + (crCount() > 1 ? 's' : '') : 'Scanner les articles, total et budget en direct', crCart()?.items?.length ? `<span class="amt">${moneyR(crTotal())}</span>` : ic('r', 18))}</section>
   <section class="card list">${item('cats', 'tag', '', 'Catégories', 'Catégories et sous-catégories')}${item('backup', 'cloud', 'g', 'Sauvegardes et Google Drive', 'Import du relevé bancaire, export, restauration')}</section>
   <section class="card list">${item('help', 'help', '', 'Aide', 'Comment ça marche')}<div class="row-item"><span class="ico">${ic('phone', 20)}</span><span class="grow"><span class="t" style="display:block">Mon Budget v2</span><span class="s" style="display:block">Version d’essai, données séparées de la version actuelle</span></span></div></section></main>`;
 }
@@ -716,20 +727,20 @@ function txForm(type, opts = {}) {
   const xferInner = () => isEdit && t.treatment !== 'transfer' && t.treatment !== 'settlement' && !t.recurringId && activeAccounts().length > 1 ? `<div class="kvbox" style="padding:12px 14px;margin-top:4px"><div class="b" style="margin-bottom:6px">⇄ C’est un virement entre mes comptes ?</div><div style="display:flex;gap:8px"><select name="xferAcc" class="in" style="flex:1" aria-label="L’autre compte">${activeAccounts().filter(a => a.id !== t.account).map(a => `<option value="${esc(a.id)}">${type === 'income' ? 'Depuis ' : 'Vers '}${esc(a.name)}</option>`).join('')}</select><button type="button" class="btn ghost" style="flex:0 0 auto" data-act="to-transfer">Oui</button></div><div class="tiny" style="margin-top:6px">Elle ne comptera plus en ${type === 'income' ? 'revenu' : 'dépense'}, et l’autre compte sera mis à jour.</div></div>` : '';
   const showDraft = !isEdit && !opts.draft && txDraft && txDraft.type === type;
   const body = `${showDraft ? `<div class="alert w" style="align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:160px">Saisie non enregistrée${txDraft.label ? ' « ' + esc(txDraft.label) + ' »' : ''}${txDraft.amount ? ' · ' + esc(txDraft.amount) + ' €' : ''}${txDraft.buys?.length ? ' · ' + txDraft.buys.length + ' achats' : ''}</span><button type="button" class="btn small" data-act="draft-resume">Reprendre</button><button type="button" class="link" data-act="draft-drop">Effacer</button></div>` : ''}${srcSched ? `<div class="alert w" style="align-items:center"><span style="flex:1">Issue de l’échéance <b>« ${esc(srcSched.label)} »</b>${srcSched.note ? ' · ' + esc(srcSched.note) : ''} (${esc(daysLabel(srcSched))})</span><button type="button" class="btn sm ghost" data-act="open-sched">${ic('edit', 16)} Modifier l’échéance</button></div>` : ''}${isEdit ? '' : `<div class="seg light" role="group" aria-label="Type" style="margin:0 auto;width:240px"><button type="button" data-act="switch-type" data-v="expense" aria-pressed="${type === 'expense'}">Dépense</button><button type="button" data-act="switch-type" data-v="income" aria-pressed="${type === 'income'}">Revenu</button></div><div id="dictBox" style="display:flex;flex-direction:column;gap:6px"><button type="button" class="btn ghost" data-act="dict" id="dictBtn">${ic('mic', 18)} Dicter l’opération</button><div id="dictOut" class="tiny" style="text-align:center">${opts.dictText ? '« ' + esc(opts.dictText) + ' » · vérifiez puis enregistrez' : 'Ex. « 64 euros 30 Intermarché carte », « pension 2100 euros hier »'}</div></div>`}
-  <label style="display:flex;flex-direction:column;align-items:center"><span class="label">Montant</span><input name="amount" class="amount-in ${type === 'income' ? 'inc' : ''}" inputmode="decimal" autocomplete="off" placeholder="0,00 €" value="${t ? amountInput(t.amount) : opts.amount ? amountInput(opts.amount) : ''}"></label>
-  <label class="f">${type === 'income' ? 'De qui / quoi ?' : 'Où / quoi ?'}<input name="label" autocomplete="off" value="${esc(t?.label || opts.label || '')}" placeholder="${type === 'income' ? 'Ex. Réservation M. …, salaire, remboursement…' : 'Ex. Intermarché, pharmacie…'}"></label><div id="lblSug" class="pills" style="margin-top:-6px"></div>
+  <label style="display:flex;flex-direction:column;align-items:center"><span class="label">${stp(1)}Montant</span><input name="amount" class="amount-in ${type === 'income' ? 'inc' : ''}" inputmode="decimal" autocomplete="off" placeholder="0,00 €" value="${t ? amountInput(t.amount) : opts.amount ? amountInput(opts.amount) : ''}"></label>
+  <label class="f">${type === 'income' ? '<span class="lt">' + stp(2) + 'De qui / quoi ?</span>' : '<span class="lt">' + stp(2) + 'Enseigne <span class="tiny" style="font-weight:500">&nbsp;· où / à qui ?</span></span>'}<input name="label" autocomplete="off" value="${esc(t?.label || opts.label || '')}" placeholder="${type === 'income' ? 'Ex. Réservation M. …, salaire, remboursement…' : 'Ex. TotalEnergies, Carrefour, pharmacie…'}"></label><div id="lblSug" class="pills" style="margin-top:-6px"></div>
   <input type="hidden" name="category" value="${esc(cat)}"><input type="hidden" name="subcategory" value="${esc(t?.subcategory || opts.subcategory || '')}">
-  <fieldset><legend>Catégorie <span id="guessNote" class="tiny" style="font-weight:500;color:var(--pos)"></span></legend><div id="catBox"></div><div id="ruleBox"></div></fieldset>
+  <fieldset><legend>${stp(3)}Catégorie <span id="guessNote" class="tiny" style="font-weight:500;color:var(--pos)"></span></legend><div id="catBox"></div><div id="ruleBox"></div></fieldset>
   ${type === 'income' ? `<div id="rentBox" style="display:none;border:1px dashed var(--field);border-radius:12px;padding:10px 12px"><label class="f">Prix payé par le client (facultatif)<input name="gross" inputmode="decimal" placeholder="0,00 €" value="${t?.gross ? amountInput(t.gross) : ''}"></label><div id="rentNote" style="margin-top:6px"></div><div class="tiny" style="margin-top:4px">Montant en haut = la somme réellement reçue. La commission est déjà déduite du virement : rien à saisir en plus.</div></div>` : ''}
-  <fieldset><legend>${type === 'income' ? 'Reçu par' : 'Payé avec'}</legend>${payButtons(acc, pay)}</fieldset>
+  <fieldset><legend>${stp(4)}${type === 'income' ? 'Reçu par' : 'Payé avec'}</legend>${payButtons(acc, pay)}${type === 'expense' && !t ? `<button type="button" class="opt" data-act="nx-pay" id="nxPayBtn" aria-pressed="false" style="width:100%;margin-top:8px">En plusieurs fois <span class="tiny" style="font-weight:500">· 3X, 4X, 10X…</span></button>` : ''}</fieldset>
   <div id="payInfo"></div>
   ${type === 'expense' ? `<label class="toggle" id="splitTog" style="border:1px dashed var(--field);border-radius:12px;padding:0 12px"><input type="checkbox" name="split" ${t?.splits?.length || opts.split ? 'checked' : ''}> <span><b>Détailler le ticket</b> <span class="tiny">· un seul achat, plusieurs articles ou catégories (supermarché…)</span></span></label><div id="splitBox" style="display:flex;flex-direction:column;gap:8px"></div>
-  ${!t || (!t.splits?.length && !t.recurringId && !t.treatment) ? `<label class="toggle" style="border:1px dashed var(--field);border-radius:12px;padding:0 12px"><input type="checkbox" name="buys" ${opts.buys ? 'checked' : ''}> <span><b>Détailler les achats</b> <span class="tiny">· plusieurs achats payés en une fois (débit mensuel de la carte…)</span></span></label><div id="buyBox" style="display:flex;flex-direction:column;gap:8px"></div>` : ''}${!t ? `<label class="toggle" id="nxTog" style="border:1px dashed var(--field);border-radius:12px;padding:0 12px"><input type="checkbox" name="nx"> <span><b>Payé en plusieurs fois</b> <span class="tiny">· 3X, 4X, 10X, 24X… seule la 1re mensualité compte ce mois-ci</span></span></label><div id="nxBox" style="display:flex;flex-direction:column;gap:8px"></div>` : ''}` : ''}
+  ${!t || (!t.splits?.length && !t.recurringId && !t.treatment) ? `<label class="toggle" style="border:1px dashed var(--field);border-radius:12px;padding:0 12px"><input type="checkbox" name="buys" ${opts.buys ? 'checked' : ''}> <span><b>Détailler les achats</b> <span class="tiny">· plusieurs achats payés en une fois (débit mensuel de la carte…)</span></span></label><div id="buyBox" style="display:flex;flex-direction:column;gap:8px"></div>` : ''}${!t ? `<label class="toggle" id="nxTog" style="display:none"><input type="checkbox" name="nx"> <span><b>Payé en plusieurs fois</b> <span class="tiny">· 3X, 4X, 10X, 24X… seule la 1re mensualité compte ce mois-ci</span></span></label><div id="nxBox" style="display:flex;flex-direction:column;gap:8px"></div>` : ''}` : ''}
+  <label class="f"><span class="lt">${stp(5)}Détail <span class="tiny" style="font-weight:500">&nbsp;· facultatif</span></span><input name="note" value="${esc(t?.note || opts.note || '')}" placeholder="Ex. plein, thermostat, cadeau…"></label>
   <div class="grid2">${dateField('date', date, 'date', 'Date')}<label class="f">Compte<select name="account">${accOptions(acc)}</select></label></div>
   <div class="qdates" role="group" aria-label="Date rapide">${[['0', 'Aujourd’hui'], ['1', 'Hier'], ['2', 'Avant-hier']].map(([k, l]) => `<button type="button" class="chip" data-act="qdate" data-d="${k}">${l}</button>`).join('')}</div>
-  <details class="more" ${isEdit || opts.open ? 'open' : ''}><summary><span><span id="whenWhere">Note, plus d’options</span></span>${ic('down', 18)}</summary><div>
-   <label class="f">Enseigne <span class="tiny" style="font-weight:500">· facultatif, ex. Amazon, Cdiscount, Leclerc</span><input name="store" list="storeList" value="${esc(t?.store || opts.store || '')}" placeholder="${esc(t ? storeGuess(t) || 'Déduite du libellé' : 'Déduite du libellé')}"></label><label class="toggle" id="storeLearn" style="display:none"><input type="checkbox" name="storeLearn"> <span>Toujours reconnaître « <b id="slw"></b> » comme <b id="sln"></b></span></label><datalist id="storeList">${[...new Set([...(state.stores || []).map(x => x.name), ...state.transactions.map(x => x.store).filter(Boolean), ...STORES.map(x => x[0])])].map(n => `<option value="${esc(n)}">`).join('')}</datalist>
-   <label class="f">Note<input name="note" value="${esc(t?.note || opts.note || '')}" placeholder="Facultatif"></label>
+  <details class="more" ${isEdit || opts.open ? 'open' : ''}><summary><span><span id="whenWhere">Plus d’options</span></span>${ic('down', 18)}</summary><div>
+   <label class="f">Site ou magasin <span class="tiny" style="font-weight:500">· facultatif, si différent de l’enseigne (ex. Amazon)</span><input name="store" list="storeList" value="${esc(t?.store || opts.store || '')}" placeholder="${esc(t ? storeGuess(t) || 'Déduite du libellé' : 'Déduite du libellé')}"></label><label class="toggle" id="storeLearn" style="display:none"><input type="checkbox" name="storeLearn"> <span>Toujours reconnaître « <b id="slw"></b> » comme <b id="sln"></b></span></label><datalist id="storeList">${[...new Set([...(state.stores || []).map(x => x.name), ...state.transactions.map(x => x.store).filter(Boolean), ...STORES.map(x => x[0])])].map(n => `<option value="${esc(n)}">`).join('')}</datalist>
    <label class="toggle"><input type="checkbox" name="nextMonth" ${t?.budgetMonth && t.budgetMonth > t.date.slice(0, 7) ? 'checked' : ''}> Compter dans le budget du mois suivant</label>
    <label class="toggle"><input type="checkbox" name="planned" ${t && isPlanned(t) ? 'checked' : ''}> Prévue : pas encore passée sur le compte</label>
    ${isEdit && (t.recurringId || isPlanned(t) || t.treatment === 'transfer' || t.treatment === 'settlement' || t.transferId) ? '' : `<p class="tiny" id="repExist" style="display:none;margin:0"></p><div style="display:flex;align-items:center;gap:8px" id="repRow"><label class="toggle" style="flex:1;min-width:0"><input type="checkbox" name="repeat"> ${isEdit ? 'Revient chaque mois : le programmer' : 'Revient chaque mois (échéance)'}</label><select name="repN" aria-label="Nombre de fois, celle-ci comprise" style="display:none;flex:0 0 auto;width:auto;height:36px;min-height:0;padding:0 28px 0 10px;font-size:15px;border-radius:10px"><option value="">Sans fin</option>${Array.from({ length: 59 }, (_, i) => i + 2).map(k => `<option value="${k}">${k} fois</option>`).join('')}</select></div><div id="repBox" style="display:none;padding-left:34px;margin-top:-6px"><span class="tiny" id="repInfo"></span></div>`}
@@ -801,7 +812,7 @@ function txForm(type, opts = {}) {
     $('#repInfo').textContent = !e.repN.value ? 'Sans fin : chaque mois à partir de ' + monthLabel(addMonths(m0, 1)).toLowerCase() : k >= 2 ? k + ' fois en tout : celle-ci, puis chaque mois jusqu’en ' + monthLabel(addMonths(m0, k - 1)).toLowerCase() : k === 1 ? '1 fois : pas d’échéance créée' : 'Indiquez un nombre (ex. 4)'; };
   /* Suggestions de libellés (mêmes sur téléphone et PC) : les plus récents, filtrés par ce qui est tapé */
   const RL = recentLabels(type);
-  const drawSug = () => { const box = $('#lblSug'); if (!box) return; const q = norm(val('label') || ''); const L = RL.filter(l => !q || (norm(l).includes(q) && norm(l) !== q)).slice(0, 6);
+  const drawSug = () => { const box = $('#lblSug'); if (!box) return; const q = norm(val('label') || ''); const L = RL.filter(l => (type !== 'expense' || !GENERIC_LBL.test(norm(l))) && (!q || (norm(l).includes(q) && norm(l) !== q))).slice(0, 6);
     box.innerHTML = L.map(l => `<button type="button" class="pill" data-act="lbl-pick" data-v="${esc(l)}">${esc(l)}</button>`).join(''); };
   const NX_MORE = [10, 12, 18, 24, 36, 48, 60];
   const nxPlan = () => F.nxRows || splitPlan(parseAmount(val('amount')) || 0, F.nx || 4, parseAmount(sf().elements.nxPer?.value || '') || 0, val('date') || today());
@@ -818,7 +829,7 @@ function txForm(type, opts = {}) {
     nxSum();
   };
   const drawNx = () => {
-    const box = $('#nxBox'); if (!box) return; const on = sf().elements.nx?.checked;
+    const box = $('#nxBox'); if (!box) return; const on = sf().elements.nx?.checked; const pb = $('#nxPayBtn'); if (pb) pb.setAttribute('aria-pressed', String(!!on));
     ['#splitTog', '#buyBox'].forEach(q => { const el = $(q); if (el) el.style.display = on ? 'none' : ''; });
     const bt = sf().elements.buys?.closest('label'); if (bt) bt.style.display = on ? 'none' : '';
     const sb = document.querySelector('#sheet [data-act=save]');
@@ -826,6 +837,7 @@ function txForm(type, opts = {}) {
     F.nx ||= 4; const big = F.nx > 4;
     box.innerHTML = `<div class="seg light" role="group" aria-label="Nombre de paiements">${[2, 3, 4].map(k => `<button type="button" data-group="nxn" data-v="${k}" aria-pressed="${F.nx === k}">${k}X</button>`).join('')}<button type="button" data-group="nxn" data-v="more" aria-pressed="${big}">${big ? F.nx + 'X' : 'Réglages ›'}</button></div>
       ${big || F.nxMore ? `<div class="pills">${NX_MORE.map(k => `<button type="button" class="pill" data-group="nxm" data-v="${k}" aria-pressed="${F.nx === k}">${k}X</button>`).join('')}<label class="pill" style="display:inline-flex;align-items:center;gap:4px">Autre <input name="nxOther" inputmode="numeric" style="width:46px;border:0;background:transparent;font:inherit" placeholder="nb" value="${big && !NX_MORE.includes(F.nx) ? F.nx : ''}" aria-label="Autre nombre de paiements"></label></div>` : ''}
+      <div><div class="tiny b" style="margin-bottom:4px">Par qui ?</div><div class="pills">${VIA_NAMES.slice(0, 6).map(v => `<button type="button" class="pill" data-act="nx-via" data-v="${v}" aria-pressed="${F.nxVia === v}">${v}</button>`).join('')}<label class="pill" style="display:inline-flex;align-items:center;gap:4px">Autre <input name="nxViaOther" style="width:80px;border:0;background:transparent;font:inherit" placeholder="magasin…" value="${esc(F.nxVia && !VIA_NAMES.slice(0, 6).includes(F.nxVia) ? F.nxVia : '')}" aria-label="Autre organisme"></label></div></div>
       <label class="f">Mensualité réelle <span class="tiny" style="font-weight:500">· facultatif, si crédit avec intérêts</span><input name="nxPer" inputmode="decimal" placeholder="Calculée : prix ÷ ${F.nx}"></label>
       <div id="nxList"></div>`;
     updNx();
@@ -837,12 +849,13 @@ function txForm(type, opts = {}) {
     if (plan.some(x => !(x.amount > 0))) throw Error(F.nxRows ? 'Indiquez le montant de chaque paiement.' : 'Indiquez le prix total (ou la mensualité).');
     if (plan.some(x => !validDate(x.date))) throw Error('Indiquez la date de chaque paiement.');
     if (!e.category.value) { const g = guessCategory(label, 'expense'); e.category.value = g?.category || 'Autres'; }
-    const lid = uid(), total = plan.reduce((a, x) => a + x.amount, 0), d0 = plan[0].date, day = Number(d0.slice(8));
-    const first = buildTx({ type: 'expense', account: e.account.value, date: d0, amount: plan[0].amount, label: label + ' 1/' + n, category: e.category.value, subcategory: e.subcategory.value, payment: getPressed('pay'), note: 'Payé en ' + n + 'X · total ' + money(total) + (e.note.value.trim() ? ' · ' + e.note.value.trim() : ''), planned: e.planned.checked });
-    const sc = { id: uid(), label, amount: plan[1].amount, type: 'expense', account: e.account.value, category: e.category.value, subcategory: e.subcategory.value, payment: 'directDebit', day, days: [day], every: 1, start: d0.slice(0, 7), end: plan[n - 1].date.slice(0, 7), skip: [], custom: plan, splitN: n, loanId: lid };
+    const lid = uid(), total = plan.reduce((a, x) => a + x.amount, 0), d0 = plan[0].date, day = Number(d0.slice(8)), via = (F.nxVia || e.nxViaOther?.value || '').trim();
+    const first = buildTx({ type: 'expense', account: e.account.value, date: d0, amount: plan[0].amount, label: label + ' 1/' + n, category: e.category.value, subcategory: e.subcategory.value, payment: getPressed('pay'), note: 'Payé en ' + n + 'X' + (via ? ' via ' + via : '') + ' · prix ' + money(total) + (e.note.value.trim() ? ' · ' + e.note.value.trim() : ''), planned: e.planned.checked });
+    if (via) first.via = via;
+    const sc = { id: uid(), label, amount: plan[1].amount, type: 'expense', account: e.account.value, category: e.category.value, subcategory: e.subcategory.value, payment: 'directDebit', day, days: [day], every: 1, start: d0.slice(0, 7), end: plan[n - 1].date.slice(0, 7), skip: [], custom: plan, splitN: n, loanId: lid, ...(via ? { via } : {}), ...(e.note.value.trim() ? { note: e.note.value.trim() } : {}) };
     first.recurringId = sc.id; first.recurringDate = d0;
     state.schedules.push(sc); state.transactions.push(first);
-    (state.loans ||= []).push({ id: lid, kind: 'split', name: label, account: e.account.value, schedId: sc.id, total, n, created: today() });
+    (state.loans ||= []).push({ id: lid, kind: 'split', name: label, account: e.account.value, schedId: sc.id, total, n, created: today(), ...(via ? { via } : {}) });
     save(); closeSheet(); render(); toast('Payé en ' + n + 'X · ' + money(plan[0].amount) + ' ce mois-ci');
   };
   const readBuyDates = () => { const e = sf().elements; (F.buys || []).forEach((b, i) => { if (e['bd' + i]) b.date = e['bd' + i].value; }); };
@@ -940,6 +953,8 @@ function txForm(type, opts = {}) {
     'draft-drop': () => { setDraft(null); const a = sf().querySelector('[data-act=draft-resume]')?.closest('.alert'); if (a) a.remove(); toast('Brouillon effacé'); },
     'buy-add': () => { readBuyDates(); const last = F.buys[F.buys.length - 1]; F.buys.push({ date: last?.date || today(), label: '', category: 'Alimentation', amount: 0 }); drawBuys(); },
     'buy-del': b => { readBuyDates(); F.buys.splice(Number(b.dataset.i), 1); if (!F.buys.length) sf().elements.buys.checked = false; drawBuys(); },
+    'nx-pay': () => { const c = sf().elements.nx; if (!c) return; c.checked = !c.checked; c.dispatchEvent(new Event('change', { bubbles: true })); if (c.checked) $('#nxBox')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); },
+    'nx-via': b => { F.nxVia = F.nxVia === b.dataset.v ? '' : b.dataset.v; const o = sf().elements.nxViaOther; if (o) o.value = ''; sf().querySelectorAll('[data-act=nx-via]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.v === F.nxVia))); },
     'lbl-pick': b => { const el = sf().elements.label; el.value = b.dataset.v; el.dispatchEvent(new Event('input', { bubbles: true })); $('#lblSug').innerHTML = ''; },
     'tk-paste': () => { F.tkPaste = !F.tkPaste; drawSplits(); setTimeout(() => sf().elements.tkText?.focus(), 50); },
     'tk-parse': () => applyTicket(parseTicketText(sf().elements.tkText?.value || ''), 'dans le texte'),
@@ -997,6 +1012,7 @@ function txForm(type, opts = {}) {
     label: () => { drawSug(); drawStoreLearn(); if (!t && !F.touchedCat) { const g = guessCategory(val('label'), type, parseAmount(val('amount')) || 0); if (g && g.category !== val('category')) { sf().elements.category.value = g.category; sf().elements.subcategory.value = g.subcategory; $('#guessNote').textContent = g.rule ? '· règle automatique' : g.sameAmount ? '· même libellé et même montant qu’avant' : '· devinée d’après « ' + val('label') + ' »'; drawCats(); } else drawRule(); } else drawRule(); },
     gross: () => drawRent(),
     nxPer: () => updNx(),
+    nxViaOther: el => { if (el.value.trim()) { F.nxVia = el.value.trim(); sf().querySelectorAll('[data-act=nx-via]').forEach(x => x.setAttribute('aria-pressed', 'false')); } },
     'nx-amt': el => { const top = sf().elements.amount; if (F.nxTopAuto === undefined || !F.nxRows) F.nxTopAuto = !(parseAmount(top.value) > 0) || F.nxTopAuto === true;
       const R = nxOwn(); R[Number(el.dataset.i)].amount = parseAmount(el.value) || 0;
       if (F.nxTopAuto) { const sum = R.reduce((a, x) => a + (x.amount || 0), 0); top.value = sum ? amountInput(sum) : ''; }
@@ -1427,6 +1443,26 @@ function scheduleForm(s) {
   sheet.afterPress = g => { if (g === 'stype' && !isT()) { const e = sf().elements; const cur = e.category.value; e.category.innerHTML = catOptions(cur, getPressed('stype')); drawSubs(); } if (g === 'every') drawMode(); drawType(); drawSum(); };
   drawSubs(); drawType(); drawMode(); drawSum();
 }
+/* Harmoniser les noms : « CARTE » → « TotalEnergies ». Seul le nom affiché change, après accord ligne par ligne */
+function harmonizeSheet() {
+  const L = harmonizeList().slice(0, 150);
+  if (!L.length) { toast('Tous les noms sont déjà harmonisés ✓'); return; }
+  const row = (x, i) => `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)"><input type="checkbox" name="hk${i}" checked aria-label="Renommer « ${esc(x.t.label)} »" style="width:22px;height:22px;flex:none"><span class="grow" style="min-width:0"><span class="tiny" style="display:block;text-decoration:line-through">${esc(x.t.label)}</span><span class="tiny" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${dateFR(x.t.date).slice(0, 5)} · ${money(x.t.amount)}${detailOf(x.t) ? ' · ' + esc(detailOf(x.t)) : ''}</span></span><span aria-hidden="true">→</span><input name="hn${i}" value="${esc(x.name)}" aria-label="Nouveau nom" style="width:128px;flex:none;height:38px;border:1px solid var(--field);border-radius:10px;padding:0 8px;font:inherit;font-weight:700"></div>`;
+  const count = () => L.filter((x, i) => sf().elements['hk' + i]?.checked).length;
+  const upd = () => { const b = document.querySelector('#sheet [data-act=ok]'); const n = count(); if (b) b.textContent = n ? 'Renommer ' + n + ' opération' + (n > 1 ? 's' : '') : 'Ne plus proposer ces noms'; };
+  openSheet('Harmoniser les noms', `<p class="small" style="margin:0">Le nom devient l’enseigne, trouvée dans le détail de la banque. Décochez ou corrigez avant de valider.</p>
+    <div>${L.map(row).join('')}</div>
+    <p class="tiny" style="margin:0;background:var(--bg2,#f4faf9);border-radius:10px;padding:8px 10px">Seul le nom affiché change : montants, dates et catégories ne bougent pas. Le libellé de la banque reste gardé en arrière-plan, les prochains imports se relient toujours.</p>
+    <label class="toggle"><input type="checkbox" name="learn" checked> Retenir pour les prochains imports</label>`,
+    `<button class="btn full" data-act="ok">Renommer</button>`, {
+    ok: () => { const e = sf().elements, yes = [], no = [];
+      L.forEach((x, i) => { const v = (e['hn' + i]?.value || '').trim(); if (e['hk' + i]?.checked && v) yes.push({ t: x.t, name: v }); else no.push(x.t); });
+      no.forEach(t => { t.nameOk = true; });
+      applyNames(yes, e.learn.checked); save(); closeSheet(); render();
+      toast(yes.length ? yes.length + ' nom' + (yes.length > 1 ? 's' : '') + ' harmonisé' + (yes.length > 1 ? 's' : '') : 'Ces noms ne seront plus proposés'); }
+  });
+  sheet.changes = { any: upd }; upd();
+}
 /* Dépenses qui reviennent chaque mois, pas encore programmées : on coche, elles deviennent des échéances */
 function subsFind() {
   const list = findRecurring();
@@ -1713,6 +1749,8 @@ function act(name, b) {
       deleteTx(t.id); ui.undoDel = { txs: JSON.parse(JSON.stringify(gone)), chk }; save(); render(); toast('Supprimée · « Annuler » dans le cadre de pointage'); break;
     }
     case 'point-undo': { const u = ui.undoDel; if (!u) break; state.transactions.push(...u.txs); Object.assign(state.checks ||= {}, u.chk); ui.undoDel = null; save(); render(); toast('Opération restaurée'); break; }
+    case 'harmo': harmonizeSheet(); break;
+    case 'harmo-off': { try { localStorage.setItem(ED.key + '-harmo-off', b.dataset.v); } catch { } render(); break; }
     case 'point': { const t = state.transactions.find(x => x.id === b.dataset.id); if (!t) break; if (t.importId) { toast('Ligne importée du relevé : déjà pointée'); break; } toggleCheck(t.id); save({ silent: true }); render(); break; }
     case 'clear-q': ui.q = ''; render(); break;
     case 'add': addMenu(); break;

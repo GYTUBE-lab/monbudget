@@ -651,9 +651,9 @@ function splitPlan(total, n, per, start) {
 /* ---------- Enseigne (3e niveau : Achats › Achat en ligne › Amazon) ----------
    Déduite du libellé et du détail pour l'affichage ; enregistrée seulement si on la saisit soi-même. */
 const STORES = [['Amazon', /amazon|amzn/], ['Cdiscount', /cdiscount/], ['Microsoft', /microsoft|xbox/], ['Google', /google/], ['Apple', /apple\.com|\bapple\b|itunes/], ['PayPal', /paypal/],
-  ['Fnac', /\bfnac\b/], ['Darty', /\bdarty\b/], ['Boulanger', /boulanger/], ['Ikea', /\bikea\b/], ['Decathlon', /decathlon/], ['Leroy Merlin', /leroy ?merlin/], ['Castorama', /castorama/], ['Temu', /\btemu\b/], ['Shein', /\bshein\b/], ['AliExpress', /aliexpress/], ['Vinted', /vinted/], ['Leboncoin', /leboncoin/],
+  ['Fnac', /\bfnac\b/], ['Darty', /\bdarty\b/], ['Boulanger', /\bboulanger\b/], ['Ikea', /\bikea\b/], ['Decathlon', /decathlon/], ['Leroy Merlin', /leroy ?merlin/], ['Castorama', /castorama/], ['Temu', /\btemu\b/], ['Shein', /\bshein\b/], ['AliExpress', /aliexpress/], ['Vinted', /vinted/], ['Leboncoin', /leboncoin/],
   ['Leclerc', /leclerc/], ['Carrefour', /carrefour/], ['Lidl', /\blidl\b/], ['Auchan', /auchan/], ['Intermarché', /intermarche/], ['Super U', /super ?u\b|hyper ?u\b|\bu express/], ['Aldi', /\baldi\b/], ['Casino', /\bcasino\b/], ['Monoprix', /monoprix/], ['Picard', /picard/],
-  ['TotalEnergies', /\btotal\b|totalenergies/], ['Esso', /\besso\b/], ['BP', /\bbp\b/], ['Shell', /\bshell\b/],
+  ['TotalEnergies', /totalenergies|\btotal\b(?!\s*(\d|des\b|du\b|de\b|:|€))/], ['Esso', /\besso\b/], ['BP', /\bbp\b/], ['Shell', /\bshell\b/],
   ['Netflix', /netflix/], ['Spotify', /spotify/], ['Deezer', /deezer|dezzer/], ['Disney+', /disney/], ['Canal+', /canal ?\+|canalplus/],
   ['Orange', /\borange\b/], ['SFR', /\bsfr\b/], ['Free', /\bfree mobile|\bfree\b/], ['Bouygues', /bouygues/], ['EDF', /\bedf\b/], ['Engie', /engie/], ['Oney', /\boney\b/], ['Cofidis', /cofidis/],
   ['La Poste', /la poste|colissimo/], ['Chronopost', /chronopost/], ['UPS', /\bups\b/], ['DHL', /\bdhl\b/], ['Mondial Relay', /mondial ?relay/], ['Relais Colis', /relais ?colis/], ['GLS', /\bgls\b/], ['FedEx', /fedex/]];
@@ -675,6 +675,39 @@ function learnStore(name, word) {
   return st;
 }
 const storeOf = t => t.store || storeGuess(t);
+
+/* ---------- Noms harmonisés : le nom = l'enseigne (à qui j'ai payé) ; le moyen de paiement est à part ---------- */
+const VIA_NAMES = ['PayPal', 'Oney', 'Floa', 'Cofidis', 'Alma', 'Klarna', 'Cetelem', 'Sofinco', 'Franfinance', 'Younited', 'Scalapay'];
+const VIA_RE = /\b(paypal|oney|floa|cofidis|alma|klarna|cetelem|sofinco|franfinance|younited|scalapay)\b/;
+const GENERIC_LBL = /^(carte|cb|paiement|achat|prlv|prelevement|vir|virement|retrait|dab|pret|echeance|facture|operation|\d+ ?x)\b/;
+const titleCase = s => String(s).toLowerCase().replace(/(^|[\s\-'’])([a-zà-ÿ])/g, (m, a, b) => a + b.toUpperCase());
+const detailOf = t => { const m = String(t.note || '').match(/D[ée]tail\s*:\s*([^·]+)/i); return m ? m[1].trim() : ''; };
+/* Enseigne reconnue dans un texte (vos enseignes d'abord), sans les organismes de paiement (PayPal, Oney…) */
+function storeIn(text) {
+  const n = ' ' + norm(text).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ') + ' ';
+  for (const st of state.stores || []) if (!VIA_RE.test(norm(st.name))) for (const w of storeWords(st)) if (n.includes(' ' + w + ' ')) return st.name;
+  for (const [name, re] of STORES) if (!VIA_RE.test(norm(name)) && re.test(' ' + norm(text) + ' ')) return name;
+  return '';
+}
+/* Nom proposé pour une opération, ou '' si le nom actuel convient */
+function nameFor(t) {
+  if (t.treatment === 'transfer' || t.treatment === 'settlement' || t.transferId) return '';
+  const cur = String(t.label || ''), raw = t.bankLabel || cur, n = norm(raw);
+  const bankish = GENERIC_LBL.test(n) || VIA_RE.test(n) || (cur === cur.toUpperCase() && /[A-Z]/.test(cur));
+  if (!bankish) return '';
+  const det = detailOf(t);
+  let name = det ? storeIn(det) : '';
+  if (!name && det) { const k = ruleWords(det); if (k && !VIA_RE.test(k) && !GENERIC_LBL.test(k)) name = titleCase(k); }
+  if (!name) name = storeIn(raw);
+  if (!name) return '';
+  const frac = (cur.match(/\b(\d+)\s*\/\s*(\d+)\s*$/) || [])[0];
+  if (frac && !name.includes('/')) name += ' ' + frac.replace(/\s/g, '');
+  return norm(name) === norm(cur) ? '' : name;
+}
+const harmonizeList = () => state.transactions.filter(t => !t.nameOk && !isPlanned(t)).map(t => ({ t, name: nameFor(t) })).filter(x => x.name).sort((a, b) => b.t.date.localeCompare(a.t.date));
+function applyNames(rows, learn) {
+  for (const { t, name } of rows) { if (!t.bankLabel) t.bankLabel = t.label; t.label = name; if (learn) { const w = storeLearnWord(t.bankLabel, t.note); if (w && !VIA_RE.test(norm(w))) learnStore(name.replace(/\s+\d+\/\d+$/, ''), w); } }
+}
 
 /* ---------- Caisse d'espèces : contenu en billets/pièces, rendu de monnaie, comptages ---------- */
 const DENOMS = [20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
@@ -965,6 +998,7 @@ function commitImport(name, accId, items, opt = {}) {
     if (it.subcategory) t.subcategory = it.subcategory;
     if (it.note) t.note = it.note;
     if (it.settlement) t.treatment = 'settlement';
+    { const nm = nameFor(t); if (nm) { t.bankLabel = t.label; t.label = nm; } }   // nom = l'enseigne ; le libellé de la banque reste gardé pour relier les imports
     state.transactions.push(t); batch.ids.push(t.id);
   }
   state.imports.unshift(batch); state.imports = state.imports.slice(0, 30);

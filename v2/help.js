@@ -11,14 +11,17 @@ const HELP = {
   add: { t: 'Ajouter une dépense ou un revenu', d: 'Notez une dépense en quelques secondes.', steps: [
     'Touchez le gros bouton rouge +.',
     'Choisissez « Dépense » (ou « Revenu » pour de l’argent reçu).',
-    'Tapez le montant, puis où ou quoi (ex. « Leclerc »).',
-    'La catégorie est proposée toute seule. Touchez-en une autre si elle ne convient pas.',
-    'Touchez « Enregistrer la dépense ».'],
+    '① Tapez le montant.',
+    '② L’enseigne : à qui vous avez payé (ex. « TotalEnergies », « Leclerc »). Pas « carte » ni « 4X » : ça, c’est le ③④.',
+    '③ La catégorie est proposée toute seule. Touchez-en une autre si elle ne convient pas.',
+    '④ Payé avec : carte, prélèvement, espèces… ou « En plusieurs fois ».',
+    '⑤ Détail si vous voulez (ex. « plein », « thermostat »), puis « Enregistrer la dépense ».'],
     tips: ['Un abonnement (Abonnements) ? La case « Revient chaque mois » est cochée d’office : il sera prévu tous les mois.', '« Dicter » : dites par exemple « 25 euros Leclerc carte ».', '« Détailler le ticket » : un seul achat, plusieurs catégories (courses + produits ménagers).', '« Payé en plusieurs fois » : un achat en 3X, 4X, 10X… réparti sur les mois.'], see: ['nx', 'split', 'courses'] },
   nx: { t: 'Payer en plusieurs fois', d: 'Pour un achat payé en 3, 4, 10 fois ou plus.', steps: [
-    'Ajoutez la dépense avec le prix total.',
-    'Cochez « Payé en plusieurs fois ».',
-    'Choisissez le nombre de fois.',
+    'Tapez le prix total et l’enseigne (ex. « Heatzy »).',
+    'Dans « Payé avec », touchez « En plusieurs fois ».',
+    'Choisissez « Par qui ? » (PayPal, Oney…) et le nombre de fois.',
+    'Corrigez si besoin les dates et montants de l’échéancier, comme sur le plan du marchand.',
     'Enregistrez : seule la part du mois compte dans votre budget, les autres arrivent les mois suivants.'],
     tips: ['Vous retrouvez les prochaines parts dans « Échéances ».'], see: ['due', 'loans'] },
   split: { t: 'Détailler un ticket', d: 'Un seul paiement, mais plusieurs sortes d’achats.', steps: [
@@ -31,7 +34,7 @@ const HELP = {
     'Touchez une ligne pour la voir ou la modifier.',
     'La barre de recherche trouve un nom, une catégorie ou un montant (ex. 24).',
     'Les boutons « Dépenses », « Revenus », « Prévues »… trient la liste.'],
-    tips: ['Le bouton ✓ en haut sert à comparer avec votre relevé de banque.'], see: ['point', 'import'] },
+    tips: ['Le bouton ✓ en haut sert à comparer avec votre relevé de banque.', 'Le nom d’une ligne = l’enseigne. La petite étiquette colorée dit comment c’est payé (Carte différée, Prélèvement, 4X · PayPal…).', '« ✨ Noms à harmoniser » : l’appli propose de remplacer « CARTE », « TOTAL »… par l’enseigne. Vous validez ligne par ligne ; montants et dates ne bougent pas.'], see: ['point', 'import'] },
   point: { t: 'Comparer avec le relevé de la banque', d: 'Pour vérifier que vos notes et la banque disent la même chose.', steps: [
     'Dans « Opérations », touchez le bouton ✓ en haut.',
     'Prenez votre relevé de banque.',
