@@ -1338,11 +1338,15 @@ function scheduleForm(s) {
   const C = (s.custom || []).map(x => ({ ...x }));
   const drawCustom = () => {
     const box = $('#customBox'); if (!box) return;
-    const amt = parseAmount(val('amount')) || 0;
+    const amt = sf().elements.amount?.readOnly ? 0 : parseAmount(val('amount')) || 0;
     if (isCus() && !C.length) C.push({ date: '', amount: amt });
     box.innerHTML = C.map((x, i) => `<div class="split-card"><div class="grid2" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 36px;align-items:end">${dateField('cd' + i, x.date, 'date', 'Date ' + (i + 1), false, true)}<label class="f">Montant<input data-input="cus-amt" data-i="${i}" inputmode="decimal" value="${x.amount ? amountInput(x.amount) : ''}" placeholder="${amountInput(amt) || '0,00'}"></label><button type="button" class="x" data-act="cus-del" data-i="${i}" aria-label="Retirer la date ${i + 1}" style="margin-bottom:2px">${ic('x', 14)}</button></div></div>`).join('') + `<button type="button" class="btn dashed" data-act="cus-add">${ic('plus', 16, 2.4)} Ajouter une date</button><p class="tiny" style="margin:0">Ex. paiement en 4 fois : une ligne par prélèvement, à la date indiquée par le marchand.</p>`;
   };
-  const drawMode = () => { sf().querySelectorAll('[data-mode]').forEach(el => { el.style.display = (el.dataset.mode === 'cus') === isCus() ? '' : 'none'; }); if (isCus()) drawCustom(); };
+  let regAmt = null;
+  const updTotal = () => { const inp = sf().elements.amount; if (!inp) return; const lab = inp.closest('label');
+    if (isCus()) { if (regAmt === null) regAmt = inp.value; inp.readOnly = true; inp.value = amountInput(C.reduce((a, x) => a + (x.amount || 0), 0)); if (lab?.firstChild?.nodeType === 3) lab.firstChild.nodeValue = 'Total des ' + C.length + ' date' + (C.length > 1 ? 's' : ''); }
+    else { inp.readOnly = false; if (regAmt !== null) { inp.value = C[0]?.amount ? amountInput(C[0].amount) : regAmt; regAmt = null; } if (lab?.firstChild?.nodeType === 3) lab.firstChild.nodeValue = 'Montant'; } };
+  const drawMode = () => { sf().querySelectorAll('[data-mode]').forEach(el => { el.style.display = (el.dataset.mode === 'cus') === isCus() ? '' : 'none'; }); if (isCus()) drawCustom(); updTotal(); };
   const drawType = () => { sf().querySelectorAll('[data-only]').forEach(el => { el.style.display = (el.dataset.only === 't') === isT() ? '' : 'none'; }); };
   const drawSubs = () => { const c = catByName(val('category')); sf().elements.subcategory.innerHTML = '<option value="">—</option>' + (c?.subs || []).map(x => `<option ${x === s.subcategory ? 'selected' : ''}>${esc(x)}</option>`).join(''); };
   const drawSum = () => {
@@ -1377,12 +1381,13 @@ function scheduleForm(s) {
     },
     sdict: () => listen({ btn: '#sdictBtn', out: '#sdictOut', box: '#sdictBox', field: 'sdictText', fill: 'sdict-fill', idle: 'Dicter l’échéance', example: 'EDF 85 euros le 5', onText: applySDict }),
     'sdict-fill': () => { const v = val('sdictText').trim(); if (v) applySDict(v); },
-    'cus-add': () => { const last = C.filter(x => x.date).map(x => x.date).sort().pop(); C.push({ date: last ? clampDay(addMonths(last.slice(0, 7), 1), Number(last.slice(8))) : '', amount: parseAmount(val('amount')) || 0 }); drawCustom(); drawSum(); },
-    'cus-del': b => { C.splice(Number(b.dataset.i), 1); drawCustom(); drawSum(); },
+    'cus-add': () => { const last = C.filter(x => x.date).map(x => x.date).sort().pop(); C.push({ date: last ? clampDay(addMonths(last.slice(0, 7), 1), Number(last.slice(8))) : '', amount: C.length ? C[C.length - 1].amount || 0 : 0 }); drawCustom(); updTotal(); drawSum(); },
+    'cus-del': b => { C.splice(Number(b.dataset.i), 1); drawCustom(); updTotal(); drawSum(); },
     save: () => {
       try {
-        const e = sf().elements, amount = parseAmount(e.amount.value), ty = getPressed('stype');
-        const custom = isCus() ? C.filter(x => x.date).map(x => ({ date: x.date, amount: x.amount || amount })).sort((a, b) => a.date.localeCompare(b.date)) : null;
+        const e = sf().elements, ty = getPressed('stype');
+        const custom = isCus() ? C.filter(x => x.date).map(x => ({ date: x.date, amount: x.amount })).sort((a, b) => a.date.localeCompare(b.date)) : null;
+        const amount = custom ? (custom[0]?.amount || 0) : parseAmount(e.amount.value);
         if (isCus()) { if (!custom.length) throw Error('Ajoutez au moins une date.'); if (custom.some(x => !x.amount || x.amount <= 0)) throw Error('Indiquez le montant de chaque date.'); e.days.value = String(Number(custom[0].date.slice(8))); e.start.value = custom[0].date.slice(0, 7); e.end.value = custom[custom.length - 1].date.slice(0, 7); }
         if (!e.label.value.trim()) throw Error('Donnez un nom à l’échéance.');
         if ((!amount || amount <= 0) && !custom) throw Error('Indiquez le montant.');
@@ -1404,7 +1409,7 @@ function scheduleForm(s) {
     },
     del: () => { if (!confirm('Supprimer l’échéance « ' + s.label + ' » ?\nLes opérations déjà enregistrées sont conservées.')) return; state.schedules = state.schedules.filter(x => x.id !== s.id); state.transactions = state.transactions.filter(t => !(t.recurringId === s.id && isPlanned(t))); save(); closeSheet(); render(); toast('Échéance supprimée'); }
   }, { focus: isEdit ? null : '[name=label]' });
-  sheet.inputs = { 'cus-amt': el => { C[Number(el.dataset.i)].amount = parseAmount(el.value) || 0; C[Number(el.dataset.i)].touched = true; }, amount: () => { if (isCus()) { const a = parseAmount(val('amount')) || 0; C.forEach((x, i) => { if (!x.touched) { x.amount = a; const f = sf().querySelector(`[data-input="cus-amt"][data-i="${i}"]`); if (f) f.value = a ? amountInput(a) : ''; } }); } } };
+  sheet.inputs = { 'cus-amt': el => { C[Number(el.dataset.i)].amount = parseAmount(el.value) || 0; C[Number(el.dataset.i)].touched = true; updTotal(); }, amount: () => { if (isCus() && !sf().elements.amount.readOnly) { const a = parseAmount(val('amount')) || 0; C.forEach((x, i) => { if (!x.touched) { x.amount = a; const f = sf().querySelector(`[data-input="cus-amt"][data-i="${i}"]`); if (f) f.value = a ? amountInput(a) : ''; } }); } } };
   sheet.changes = { any: el => { if (/^cd\d+$/.test(el.name)) { C[Number(el.name.slice(2))].date = el.value; drawSum(); return; } if (el.name === 'category') { s.subcategory = ''; drawSubs(); } if (el.name === 'account') sf().elements.accountNT.value = el.value; if (el.name === 'accountNT') sf().elements.account.value = el.value; drawSum(); } };
   sheet.afterPress = g => { if (g === 'stype' && !isT()) { const e = sf().elements; const cur = e.category.value; e.category.innerHTML = catOptions(cur, getPressed('stype')); drawSubs(); } if (g === 'every') drawMode(); drawType(); drawSum(); };
   drawSubs(); drawType(); drawMode(); drawSum();
