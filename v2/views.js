@@ -804,13 +804,19 @@ function txForm(type, opts = {}) {
   const drawSug = () => { const box = $('#lblSug'); if (!box) return; const q = norm(val('label') || ''); const L = RL.filter(l => !q || (norm(l).includes(q) && norm(l) !== q)).slice(0, 6);
     box.innerHTML = L.map(l => `<button type="button" class="pill" data-act="lbl-pick" data-v="${esc(l)}">${esc(l)}</button>`).join(''); };
   const NX_MORE = [10, 12, 18, 24, 36, 48, 60];
-  const nxPlan = () => splitPlan(parseAmount(val('amount')) || 0, F.nx || 4, parseAmount(sf().elements.nxPer?.value || '') || 0, val('date') || today());
-  const updNx = () => {
-    const box = $('#nxList'); if (!box) return; const plan = nxPlan(), n = plan.length, tot = plan.reduce((a, x) => a + x.amount, 0);
-    const row = (x, k) => `<div class="head small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span><b>${k + 1}/${n}</b> · ${dateFR(x.date)}${k === 0 ? ' <span class="tiny">· budget de ' + esc(monthLabel(x.date.slice(0, 7)).toLowerCase()) + '</span>' : ''}</span><span class="b ${x.amount > 0 ? '' : 'neg'}">−${money(x.amount)}</span></div>`;
-    const rows = !parseAmount(val('amount')) && !parseAmount(sf().elements.nxPer?.value || '') ? '<p class="tiny" style="margin:0">Indiquez le prix total en haut.</p>' : n > 5 ? row(plan[0], 0) + row(plan[1], 1) + `<div class="tiny b" style="text-align:center;padding:6px 0;border-bottom:1px solid var(--line)">⋯ ${n - 3} mensualités de ${money(plan[2].amount)}</div>` + row(plan[n - 1], n - 1) : plan.map(row).join('');
-    box.innerHTML = rows + (n ? `<div class="tiny" style="margin-top:6px">${n} paiements · total ${money(tot)}. Les suivants deviennent des échéances automatiques (montants et dates modifiables ensuite dans Échéances).</div>` : '');
-    const sb = sf().closest('#sheet')?.querySelector('[data-act=save]') || document.querySelector('#sheet [data-act=save]'); if (sb && n && plan[0].amount > 0) sb.textContent = 'Enregistrer · ' + money(plan[0].amount) + ' ce mois-ci';
+  const nxPlan = () => F.nxRows || splitPlan(parseAmount(val('amount')) || 0, F.nx || 4, parseAmount(sf().elements.nxPer?.value || '') || 0, val('date') || today());
+  const nxSum = () => { const el = $('#nxSum'); if (!el) return; const plan = nxPlan(), tot = plan.reduce((a, x) => a + (x.amount || 0), 0), price = parseAmount(val('amount')) || 0;
+    el.innerHTML = plan.length + ' paiements · total <b>' + money(tot) + '</b>' + (price && tot !== price ? ' <b class="neg">· différent du prix (' + money(price) + ')</b>' : '') + '. Les suivants deviennent des échéances automatiques.';
+    const sb = document.querySelector('#sheet [data-act=save]'); const f = [...plan].sort((a, b) => (a.date || '').localeCompare(b.date || ''))[0]; if (sb && f?.amount > 0) sb.textContent = 'Enregistrer · ' + money(f.amount) + ' ce mois-ci'; };
+  const nxOwn = () => { if (!F.nxRows) F.nxRows = nxPlan().map(x => ({ ...x })); return F.nxRows; };
+  const updNx = (reset = true) => {
+    const box = $('#nxList'); if (!box) return; if (reset) F.nxRows = null;
+    const plan = nxPlan(), n = plan.length;
+    if (!parseAmount(val('amount')) && !parseAmount(sf().elements.nxPer?.value || '') && !F.nxRows) { box.innerHTML = '<p class="tiny" style="margin:0">Indiquez le prix total en haut.</p>'; return; }
+    if (n > 24) { const row = (x, k) => `<div class="head small" style="padding:6px 0;border-bottom:1px solid var(--line)"><span><b>${k + 1}/${n}</b> · ${dateFR(x.date)}</span><span class="b">−${money(x.amount)}</span></div>`;
+      box.innerHTML = row(plan[0], 0) + row(plan[1], 1) + `<div class="tiny b" style="text-align:center;padding:6px 0;border-bottom:1px solid var(--line)">⋯ ${n - 3} mensualités de ${money(plan[2].amount)}</div>` + row(plan[n - 1], n - 1) + '<p class="tiny" id="nxSum" style="margin:6px 0 0"></p>'; nxSum(); return; }
+    box.innerHTML = `<p class="tiny b" style="margin:0 0 6px">Échéancier · recopiez les dates et montants donnés par le marchand (PayPal, magasin…)</p>` + plan.map((x, i) => `<div class="split-card"><div class="grid2" style="grid-template-columns:44px minmax(0,1.4fr) minmax(0,1fr);align-items:end"><span class="b" style="padding-bottom:12px">${i + 1}/${n}</span>${dateField('nd' + i, x.date, 'date', 'Date', false, true)}<label class="f">Montant<input data-input="nx-amt" data-i="${i}" inputmode="decimal" value="${x.amount ? amountInput(x.amount) : ''}" placeholder="0,00"></label></div></div>`).join('') + '<p class="tiny" id="nxSum" style="margin:6px 0 0"></p>';
+    nxSum();
   };
   const drawNx = () => {
     const box = $('#nxBox'); if (!box) return; const on = sf().elements.nx?.checked;
@@ -826,10 +832,11 @@ function txForm(type, opts = {}) {
     updNx();
   };
   const saveNx = () => {
-    const e = sf().elements, plan = nxPlan(), n = plan.length, label = e.label.value.trim();
+    const e = sf().elements, plan = nxPlan().map(x => ({ date: x.date, amount: x.amount })).sort((a, b) => (a.date || '').localeCompare(b.date || '')), n = plan.length, label = e.label.value.trim().replace(/\s*\d+\s*\/\s*\d+\s*$/, '');
     if (n < 2) throw Error('Choisissez le nombre de paiements.');
     if (!label) throw Error('Indiquez un libellé (où / quoi ?).');
-    if (plan.some(x => !(x.amount > 0))) throw Error('Indiquez le prix total (ou la mensualité).');
+    if (plan.some(x => !(x.amount > 0))) throw Error(F.nxRows ? 'Indiquez le montant de chaque paiement.' : 'Indiquez le prix total (ou la mensualité).');
+    if (plan.some(x => !validDate(x.date))) throw Error('Indiquez la date de chaque paiement.');
     if (!e.category.value) { const g = guessCategory(label, 'expense'); e.category.value = g?.category || 'Autres'; }
     const lid = uid(), total = plan.reduce((a, x) => a + x.amount, 0), d0 = plan[0].date, day = Number(d0.slice(8));
     const first = buildTx({ type: 'expense', account: e.account.value, date: d0, amount: plan[0].amount, label: label + ' 1/' + n, category: e.category.value, subcategory: e.subcategory.value, payment: getPressed('pay'), note: 'Payé en ' + n + 'X · total ' + money(total) + (e.note.value.trim() ? ' · ' + e.note.value.trim() : ''), planned: e.planned.checked });
@@ -991,6 +998,7 @@ function txForm(type, opts = {}) {
     label: () => { drawSug(); drawStoreLearn(); if (!t && !F.touchedCat) { const g = guessCategory(val('label'), type, parseAmount(val('amount')) || 0); if (g && g.category !== val('category')) { sf().elements.category.value = g.category; sf().elements.subcategory.value = g.subcategory; $('#guessNote').textContent = g.rule ? '· règle automatique' : g.sameAmount ? '· même libellé et même montant qu’avant' : '· devinée d’après « ' + val('label') + ' »'; drawCats(); } else drawRule(); } else drawRule(); },
     gross: () => drawRent(),
     nxPer: () => updNx(),
+    'nx-amt': el => { nxOwn()[Number(el.dataset.i)].amount = parseAmount(el.value) || 0; nxSum(); },
     repN: () => drawRep(),
     nxOther: el => { const k = Number(el.value); if (k >= 2 && k <= 120) { F.nx = k; sf().querySelectorAll('[data-group=nxm]').forEach(x => x.setAttribute('aria-pressed', 'false')); updNx(); } },
     amount: () => { drawRent(); updNx(); if (F.buys) F.amtAuto = !(parseAmount(val('amount')) > 0); updBuySum(); if (F.splits) { if (F.autoFirst !== false) F.splits[0].amount = Math.max(0, (parseAmount(val('amount')) || 0) - F.splits.slice(1).reduce((a, l) => a + (l.amount || 0), 0)); drawSplits(); } },
@@ -1009,7 +1017,8 @@ function txForm(type, opts = {}) {
     'split-cat': el => { F.splits[Number(el.dataset.i)].category = el.value; },
     'tk-cat': el => { F.buys[Number(el.dataset.i)].tk[Number(el.dataset.j)].category = el.value; },
     'buy-cat': el => { const b = F.buys[Number(el.dataset.i)]; b.category = el.value; b.touched = true; },
-    any: el => { if (el.name === 'date') F.dateTouched = true;
+    any: el => { if (/^nd\d+$/.test(el.name || '')) { nxOwn()[Number(el.name.slice(2))].date = el.value; nxSum(); return; }
+      if (el.name === 'date') F.dateTouched = true;
       if (/^bd\d+$/.test(el.name || '')) drawBuys();
       if (['account', 'date'].includes(el.name)) { drawPay(); if (F.buys) drawBuys(); }
       if (el.name === 'repeat') F.repTouched = true;
@@ -1335,7 +1344,7 @@ function scheduleForm(s) {
   </div></details>`;
   const isT = () => getPressed('stype') === 'transfer';
   const isCus = () => getPressed('every') === '0';
-  const C = (s.custom || []).map(x => ({ ...x }));
+  const C = (s.custom || []).map(x => ({ ...x, o: x.date }));
   const drawCustom = () => {
     const box = $('#customBox'); if (!box) return;
     const amt = sf().elements.amount?.readOnly ? 0 : parseAmount(val('amount')) || 0;
@@ -1397,6 +1406,8 @@ function scheduleForm(s) {
         if (ty === 'transfer' && (!e.toAccount.value || e.toAccount.value === e.account.value)) throw Error('Choisissez deux comptes différents pour le virement.');
         const n = { ...s, id: s.id || uid(), label: e.label.value.trim(), amount: amount || custom[0].amount, type: ty, days, day: days[0], every: Number(getPressed('every')) || 1, start: e.start.value, end: e.end.value || '', skip: s.skip || [] };
         if (custom) n.custom = custom; else delete n.custom;
+        if (custom && s.id) { const mv = new Map(C.filter(x => x.o && x.date && x.o !== x.date).map(x => [x.o, x.date])); // dates déplacées : les paiements déjà faits suivent
+          if (mv.size) { for (const t of state.transactions) if (t.recurringId === s.id && mv.has(t.recurringDate)) t.recurringDate = mv.get(t.recurringDate); n.skip = (n.skip || []).map(d => mv.get(d) || d); } }
         const det = e.detail.value.trim(); if (det) n.note = det; else delete n.note;
         for (const t of state.transactions) if (t.recurringId === n.id && isPlanned(t)) { if (det) t.note = det; }
         if (ty === 'transfer') { n.account = e.account.value; n.toAccount = e.toAccount.value; n.category = SYSTEM.transfer; n.subcategory = ''; n.payment = 'transfer'; n.nextMonthBudget = false; }
