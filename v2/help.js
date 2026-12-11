@@ -63,6 +63,21 @@ const HELP = {
     'Indiquez la somme empruntée, la mensualité et la date de fin.',
     'L’appli montre ce qu’il reste à payer et le nombre de mois restants.',
     'Remboursé en une fois ? Touchez « Solder ».'], see: ['accounts', 'due'] },
+  debts: { t: 'Mes dettes', d: 'Tout ce que vous devez (et ce qu’on vous doit), au même endroit.', steps: [
+    'Touchez « + Ajouter » et choisissez : crédit de la banque, achat en plusieurs fois, une personne, une facture ou un impôt en retard, ou quelqu’un qui vous doit de l’argent.',
+    'Pour un accord « chaque mois », l’appli crée l’échéance toute seule.',
+    'Touchez une dette pour voir ce qu’il reste, noter un remboursement ou ajouter une pénalité.',
+    '« Mon plan » vous dit dans quel ordre rembourser et quand vous en aurez fini.'],
+    tips: ['Les dettes ne diminuent pas vos comptes : seuls les paiements faits comptent dans le budget.', 'La « part de vos revenus qui part en crédits » compare vos mensualités à vos revenus. Au-delà de 35 %, une banque refuse souvent un nouveau crédit.', 'Les pénalités s’ajoutent au reste à payer sans créer d’opération.'], see: ['debtplan', 'debthelp', 'loans'] },
+  debtplan: { t: 'Mon plan', d: 'Dans quel ordre rembourser pour finir plus vite.', steps: [
+    'Glissez le curseur : la somme que vous pouvez mettre en plus chaque mois.',
+    'Choisissez « La plus petite d’abord » (on voit vite une dette disparaître) ou « La plus chère d’abord » (moins d’intérêts).',
+    'La liste montre l’ordre et le mois où chaque dette sera finie.'],
+    tips: ['Quand une dette est finie, son argent passe à la suivante.', 'Le plan ne paie rien tout seul : c’est une aide pour décider.'], see: ['debts'] },
+  debthelp: { t: 'Aide et contacts', d: 'Qui peut vous aider, gratuitement.', steps: [
+    'Point conseil budget : des conseils gratuits pour faire le point.',
+    'Banque de France (34 14) : la procédure de surendettement, gratuite.',
+    '« Préparer la liste de mes dettes » : un résumé à recopier dans le dossier.'], tips: [], see: ['debts'] },
   card: { t: 'Carte à débit différé', d: 'Les achats de la carte sont retirés tous ensemble, une fois par mois.', steps: [
     'Payez avec la carte comme d’habitude et notez la dépense avec « Carte ».',
     'Votre budget compte la dépense le jour de l’achat.',
@@ -179,7 +194,7 @@ function helpKeyForScreen() {
 }
 function helpKeyForSheet(title) {
   const t = norm(String(title || '').replace(/<[^>]*>/g, ''));
-  const map = [[/^ajouter$/, 'menu'], [/depense|revenu|modifier$/, 'add'], [/bungalow/, 'bungalow'], [/virement/, 'transfer'], [/echeance/, 'schedule'], [/distributeur/, 'atm'], [/vente|entree d|sortie d/, 'cashmove'],
+  const map = [[/^ajouter$/, 'menu'], [/dette|on me doit|j.ai rembourse|on m.a rendu|frais ou penalite|personne|facture ou impot/, 'debts'], [/depense|revenu|modifier$/, 'add'], [/bungalow/, 'bungalow'], [/virement/, 'transfer'], [/echeance/, 'schedule'], [/distributeur/, 'atm'], [/vente|entree d|sortie d/, 'cashmove'],
     [/compter la caisse/, 'count'], [/depot d/, 'cash'], [/effacer des/, 'purge'], [/revenir en arriere/, 'history'], [/regles/, 'rules'], [/regle/, 'rules'], [/enseigne/, 'stores'], [/pret|credit|solder/, 'loans'],
     [/compte/, 'account'], [/enveloppe/, 'envelope'], [/imprimer/, 'print'], [/importer/, 'import'], [/categorie|regrouper|groupes/, 'cats']];
   for (const [re, k] of map) if (re.test(t)) return k; return '';

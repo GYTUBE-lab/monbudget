@@ -368,6 +368,14 @@ body.th-creme .help-q{color:#1F4D3A}
 .lt{display:flex;align-items:center;flex-wrap:wrap}
 .pb.nx{background:#efe6fb;color:#6a3fa0}
 body.th-creme .pb{background:#efe7d6}
+.dbar{height:8px;border-radius:9px;background:#e3eeed;overflow:hidden}.dbar i{display:block;height:100%;background:var(--teal);border-radius:9px}
+.dmark{position:absolute;top:-4px;width:2px;height:16px;background:var(--neg)}
+.drow{align-items:flex-start}.drow .dtop{display:flex;justify-content:space-between;gap:8px}.drow .dtop .t{font-weight:700}.ico.demo{font-size:18px;background:#f1f6f5}
+.dbtns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}.dbtns .btn{min-height:44px;padding:0 6px;font-size:14px}
+.dtiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}.dtile{display:flex;gap:8px;align-items:center;text-align:left;padding:12px 10px;border-radius:14px;border:1px solid var(--field);background:#fff;font:700 14px 'DM Sans',sans-serif;color:inherit;cursor:pointer;min-height:64px}.dtile span{font-size:22px}
+.dstrat{display:block;text-align:left;padding:12px;border-radius:14px;border:1px solid var(--field);background:#fff;font:inherit;color:inherit;cursor:pointer}.dstrat[aria-pressed=true]{background:#e1f0ef;border:2px solid var(--teal)}
+.dnum{width:26px;height:26px;border-radius:50%;background:#e1f0ef;color:var(--teal);display:grid;place-items:center;font:800 12px Outfit,sans-serif;flex:none}.dnum.on{background:var(--teal);color:#fff}
+.dic{width:28px;height:28px;border-radius:50%;background:#eef2f2;display:grid;place-items:center;font-weight:800;flex:none}.dic.ok{background:#e3f4ea;color:var(--pos)}.dic.ko{background:#fde4dc;color:var(--neg)}
 </style>
 </head>
 <body>
@@ -385,6 +393,7 @@ body.th-creme .pb{background:#efe7d6}
 <script src="courses.js"></script>
 <script src="help.js"></script>
 <script src="look.js"></script>
+<script src="debts.js"></script>
 <script>
 if('serviceWorker' in navigator&&location.protocol!=='file:')window.addEventListener('load',()=>{
   const had=!!navigator.serviceWorker.controller;

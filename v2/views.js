@@ -2,6 +2,7 @@
 'use strict';
 const I = (d, s = 22, w = 2) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const IC = {
+  coins: '<ellipse cx="9" cy="7" rx="6" ry="3"/><path d="M3 7v4c0 1.7 2.7 3 6 3s6-1.3 6-3V7"/><path d="M9 14v3c0 1.7 2.7 3 6 3s6-1.3 6-3v-4c0-1.6-2.5-2.9-5.6-3"/>',
   ptag: '<path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
   atm: '<rect x="4" y="3" width="16" height="10" rx="2"/><path d="M8 17h8M10 21h4M12 6v4M10 8l2 2 2-2"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
@@ -444,7 +445,7 @@ function plusView() {
   const hold = holdings(); const pend = pendingDeferred().reduce((a, t) => a + defAmt(t), 0);
   const item = (page, icon, cls, t, s, right = ic('r', 18)) => `<button class="row-item" data-act="page" data-page="${page}"><span class="ico ${cls}">${ic(icon, 20)}</span><span class="grow"><span class="t" style="display:block">${t}</span><span class="s" style="display:block">${s}</span></span>${right}</button>`;
   return `<div class="page-top"><div class="row"><h1>Réglages</h1></div></div><main>
-  <section class="card list">${item('accounts', 'bank', '', 'Mes comptes', 'Soldes, banques, cartes, prêts et crédits', `<span class="amt">${moneyR(hold.total)}</span>`)}${item('card', 'card', 'c', 'Carte à paiement différé', 'Achats en attente de débit', pend ? `<span class="amt neg">${moneyR(pend)}</span>` : ic('r', 18))}${item('budgets', 'chart', 'w', 'Budgets (enveloppes)', 'Limites par catégorie')}${item('bilan', 'chart', 'g', 'Bilan annuel', 'Mois par mois, perso et bungalow')}${`<button class="row-item" data-act="harmo"><span class="ico g">${ic('ptag', 20)}</span><span class="grow"><span class="t" style="display:block">Harmoniser les noms</span><span class="s" style="display:block">Le nom = l’enseigne (TotalEnergies, Carrefour…)</span></span>${ic('r', 18)}</button>` + item('look', 'leaf', 'g', 'Apparence', state.settings.theme === 'creme' ? 'Thème Crème · colibri' : 'Thème Dégradés · colibri')}${item('courses', 'cart', '', 'Mode Courses', crCart()?.items?.length ? 'Panier en cours · ' + crCount() + ' article' + (crCount() > 1 ? 's' : '') : 'Scanner les articles, total et budget en direct', crCart()?.items?.length ? `<span class="amt">${moneyR(crTotal())}</span>` : ic('r', 18))}</section>
+  <section class="card list">${item('accounts', 'bank', '', 'Mes comptes', 'Soldes, banques, cartes, prêts et crédits', `<span class="amt">${moneyR(hold.total)}</span>`)}${item('card', 'card', 'c', 'Carte à paiement différé', 'Achats en attente de débit', pend ? `<span class="amt neg">${moneyR(pend)}</span>` : ic('r', 18))}${item('debts', 'coins', 'c', 'Mes dettes', 'Crédits, 4X, retards, prêts entre proches') + item('budgets', 'chart', 'w', 'Budgets (enveloppes)', 'Limites par catégorie')}${item('bilan', 'chart', 'g', 'Bilan annuel', 'Mois par mois, perso et bungalow')}${`<button class="row-item" data-act="harmo"><span class="ico g">${ic('ptag', 20)}</span><span class="grow"><span class="t" style="display:block">Harmoniser les noms</span><span class="s" style="display:block">Le nom = l’enseigne (TotalEnergies, Carrefour…)</span></span>${ic('r', 18)}</button>` + item('look', 'leaf', 'g', 'Apparence', state.settings.theme === 'creme' ? 'Thème Crème · colibri' : 'Thème Dégradés · colibri')}${item('courses', 'cart', '', 'Mode Courses', crCart()?.items?.length ? 'Panier en cours · ' + crCount() + ' article' + (crCount() > 1 ? 's' : '') : 'Scanner les articles, total et budget en direct', crCart()?.items?.length ? `<span class="amt">${moneyR(crTotal())}</span>` : ic('r', 18))}</section>
   <section class="card list">${item('cats', 'tag', '', 'Catégories', 'Catégories et sous-catégories')}${item('backup', 'cloud', 'g', 'Sauvegardes et Google Drive', 'Import du relevé bancaire, export, restauration')}</section>
   <section class="card list">${item('help', 'help', '', 'Aide', 'Comment ça marche')}<div class="row-item"><span class="ico">${ic('phone', 20)}</span><span class="grow"><span class="t" style="display:block">Mon Budget v2</span><span class="s" style="display:block">Version d’essai, données séparées de la version actuelle</span></span></div></section></main>`;
 }
@@ -702,7 +703,7 @@ function addMenu() {
   const rows = [['cash', 'wallet', 'Caisse (espèces)', 'Entrée, sortie, comptage', '#5B3F8C', '#3A2660'], ['courses', 'cart', 'Mode Courses', 'Scanner, total en direct', '#3A5E7A', '#233E54'],
     ['cb', 'card', 'Achat carte bleue', state.accounts.some(a => !a.archived && isDeferredAcc(a)) ? 'Débitée le 10 du mois suivant' : 'Dépense payée par carte', '#6B4C4C', '#463030'], ['atm', 'atm', 'Retrait distributeur', 'Ne compte pas dans le budget', '#466B67', '#2C4744'],
     ['sale', 'ptag', 'Vente', 'Brocante, avec rendu de monnaie', '#80682F', '#57461C'], ['bungalow', 'house', 'Revenu bungalow', 'Direct, Airbnb ou Booking', '#44735A', '#2A4D3A'],
-    ['transfer', 'transfer', 'Virement', 'Entre mes comptes, hors budget', '#55547A', '#373654'], ['schedule', 'cal', 'Nouvelle échéance', 'Prélèvement, crédit, salaire', '#76475F', '#502E40']];
+    ['transfer', 'transfer', 'Virement', 'Entre mes comptes, hors budget', '#55547A', '#373654'], ['debt', 'coins', 'Dette ou emprunt', 'Crédit, retard, prêt entre proches', '#8A4B32', '#5E2F1D'], ['schedule', 'cal', 'Nouvelle échéance', 'Prélèvement, crédit, salaire', '#76475F', '#502E40']];
   openSheet('Ajouter', `<button class="btn ghost full" data-act="form" data-form="dict" style="min-height:58px;font-size:16px">${ic('mic', 22)} Dicter une opération</button>
     <div class="grid2" style="margin-top:12px">${big('expense', '#A9473A', '#6E2A20', '−', 'Dépense', 'Achat, facture')}${big('income', '#3F7A58', '#25503A', '+', 'Revenu', 'Salaire, pension…')}</div>
     <div class="sec">Raccourcis</div><div class="add-rows">${rows.map(([f, i, t, sub, bg, sh]) => `<button type="button" class="add-row" data-act="form" data-form="${f}" style="background:${bg};box-shadow:0 4px 0 ${sh}"><span class="add-ico">${IC[i] ? ic(i, 20) : I(CI[i], 20)}</span><span class="grow"><span class="add-t">${t}</span><span class="add-s">${sub}</span></span>${ic('r', 18)}</button>`).join('')}</div>`, '');
@@ -1123,12 +1124,14 @@ function loanRow(l, i) {
 }
 function loansHTML() {
   const L = (state.loans || []).map(l => ({ l, i: loanInfo(l) })), act = L.filter(x => !x.i.done);
-  const loans = act.filter(x => x.l.kind !== 'split'), splits = act.filter(x => x.l.kind === 'split'), ended = L.filter(x => x.i.done);
+  const loans = act.filter(x => !x.l.kind || x.l.kind === 'loan'), splits = act.filter(x => x.l.kind === 'split'), debts = act.filter(x => x.l.kind === 'debt'), ended = L.filter(x => x.i.done);
   if (!L.length) return '';
   const sum = a => a.reduce((t, x) => t + x.i.rem, 0); let h = '';
   if (loans.length) h += `<section class="card list"><div class="head"><h2>Prêts et crédits</h2><span class="b neg">${moneyR(sum(loans))}</span></div>${loans.map(x => loanRow(x.l, x.i)).join('')}</section>`;
   if (splits.length) h += `<section class="card list"><div class="head"><h2>Achats en plusieurs fois</h2><span class="b neg">${moneyR(sum(splits))}</span></div>${splits.map(x => loanRow(x.l, x.i)).join('')}</section>`;
-  if (act.length) h += `<section class="card head" style="padding:14px 16px"><span class="b">Total des dettes</span><span class="b neg num">${money(sum(act))}</span></section><p class="tiny" style="margin:-4px 0 0;text-align:center">Affiché à part : ne diminue pas vos avoirs. Seules les mensualités payées comptent dans le budget du mois.</p>`;
+  if (debts.length) h += `<section class="card list"><div class="head"><h2>Autres dettes</h2><span class="b neg">${moneyR(sum(debts))}</span></div>${debts.map(x => debtRow(x.l, x.i)).join('')}</section>`;
+  const own = act.filter(x => x.l.kind !== 'owed');
+  if (own.length) h += `<section class="card head" style="padding:14px 16px"><span class="b">Total des dettes</span><span class="b neg num">${money(sum(own))}</span></section><button class="btn ghost full" data-act="page" data-page="debts">Voir « Mes dettes » et mon plan ›</button><p class="tiny" style="margin:-4px 0 0;text-align:center">Affiché à part : ne diminue pas vos avoirs. Seules les mensualités payées comptent dans le budget du mois.</p>`;
   if (ended.length) h += `<details class="card more"><summary>Crédits terminés (${ended.length}) ${ic('down', 18)}</summary><div>${ended.map(x => loanRow(x.l, x.i)).join('')}</div></details>`;
   return h;
 }
@@ -1769,6 +1772,7 @@ function act(name, b) {
       else if (f === 'bungalow') bungalowForm();
       else if (f === 'transfer') transferForm();
       else if (f === 'schedule') scheduleForm();
+      else if (f === 'debt') debtNew();
       else if (f === 'account') accountForm(b.dataset.id ? accountById(b.dataset.id) : null);
       else if (f === 'category') categoryForm(b.dataset.name);
       break;
@@ -1781,7 +1785,9 @@ function act(name, b) {
     case 'subs-find': subsFind(); break;
     case 'sub-stop': { const sc = state.schedules.find(x => x.id === b.dataset.id); if (!sc) break; sc.end = b.dataset.end < sc.start ? sc.start : b.dataset.end; save(); render(); toast(sc.label + ' arrêté : plus prévu après ' + monthLabel(sc.end).toLowerCase()); break; }
     case 'sub-keep': { const sc = state.schedules.find(x => x.id === b.dataset.id); if (!sc) break; sc.stillOn = b.dataset.m; save(); render(); toast('Noté : ' + sc.label + ' continue'); break; }
-    case 'loan': { const l = (state.loans || []).find(x => x.id === b.dataset.id); if (l) loanSheet(l); break; }
+    case 'loan': { const l = (state.loans || []).find(x => x.id === b.dataset.id); if (l) (l.kind === 'debt' || l.kind === 'owed' ? debtSheet : loanSheet)(l); break; }
+    case 'debt-new': debtNew(); break;
+    case 'debt-list': debtListSheet(); break;
     case 'loan-new': loanForm(null); break;
     case 'budget': budgetSheet(b.dataset.cat); break;
     case 'export-csv': download(ED.key + '-operations-' + today() + '.csv', exportCSV(), 'text/csv;charset=utf-8'); break;

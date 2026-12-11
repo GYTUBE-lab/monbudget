@@ -609,6 +609,7 @@ function openOcc(s, untilMonth, max = 600) {
 }
 function loanInfo(l) {
   const s = loanSched(l), t0 = today(), soldNow = !!(l.closed && l.closed <= t0);
+  if (l.kind === 'debt' || l.kind === 'owed') return debtInfo(l, s);
   if (l.kind === 'split') {
     const left = openOcc(s), sum = left.reduce((a, x) => a + x.amount, 0);
     const rem = soldNow ? 0 : l.closed ? (l.closeAmount ?? sum) : sum, n = soldNow || l.closed ? 0 : left.length;
@@ -624,6 +625,61 @@ function loanInfo(l) {
     else if (monthly) { n = Math.ceil(rem / monthly); end = openOcc(s, '', n).at(-1)?.date.slice(0, 7) || ''; }
   }
   return { rem, n, monthly, total: l.borrowed || 0, pct: l.borrowed ? Math.max(0, Math.min(100, Math.round((l.borrowed - rem) / l.borrowed * 100))) : null, end, next: s ? openOcc(s, '', 1)[0] || null : null, done: soldNow };
+}
+/* ---------- Dettes envers une personne ou un organisme (kind 'debt') et argent prêté (kind 'owed') ----------
+   Reste = montant de départ + pénalités ajoutées − paiements faits (opérations liées). Les pénalités ne sont pas des
+   opérations : elles augmentent seulement le reste. Les paiements sont de vraies opérations (comptées dans le budget). */
+const debtFees = l => (l.events || []).filter(e => e.type === 'fee').reduce((a, e) => a + (e.amount || 0), 0);
+const debtPays = l => state.transactions.filter(t => (t.debtId === l.id || (l.schedId && t.recurringId === l.schedId)) && !isPlanned(t));
+function debtInfo(l, s = loanSched(l)) {
+  const base = (l.total || 0) + debtFees(l), paid = debtPays(l).reduce((a, t) => a + t.amount, 0), rem = Math.max(0, base - paid);
+  const monthly = l.agree?.mode === 'monthly' ? (l.agree.amount || 0) : 0;
+  let n = 0, end = '';
+  if (rem > 0 && monthly) { n = Math.ceil(rem / monthly); end = s ? (openOcc(s, '', n).at(-1)?.date || '') : addMonths(thisMonth(), n - 1); }
+  else if (rem > 0 && l.agree?.mode === 'once') end = l.agree.date || '';
+  return { rem, n, monthly, total: base, paid, fees: debtFees(l), pct: base ? Math.min(100, Math.round(paid / base * 100)) : null, end, next: rem > 0 && s ? openOcc(s, '', 1)[0] || null : null, done: base > 0 && rem === 0 };
+}
+/* L'échéance d'un accord mensuel s'arrête quand la dette est payée (fin recalculée après chaque paiement ou pénalité) */
+function syncDebtSched(l) {
+  const s = loanSched(l); if (!s) return;
+  const i = debtInfo(l, s), m0 = thisMonth();
+  if (l.agree?.mode !== 'monthly' || i.rem <= 0) { s.end = s.custom ? s.end : (debtPays(l).some(t => t.recurringId === s.id && t.date.slice(0, 7) === m0) ? m0 : addMonths(m0, -1)); if (s.end < s.start) s.end = s.start; return; }
+  const e0 = s.end; delete s.end;
+  const occ = openOcc(s, '', Math.ceil(i.rem / (s.amount || 1)));
+  s.end = occ.at(-1)?.date.slice(0, 7) || e0 || m0;
+}
+/* Mensualité minimale de chaque dette en cours, pour le plan et la « part des revenus » */
+function debtItems() {
+  return (state.loans || []).filter(l => l.kind !== 'owed').map(l => ({ l, i: loanInfo(l) })).filter(x => !x.i.done && x.i.rem > 0 && !(x.l.closed))
+    .map(x => ({ id: x.l.id, name: x.l.name, kind: x.l.kind || 'loan', bal: x.i.rem, rate: Math.max(0, Number(x.l.rate) || 0) / 1200, min: x.l.kind === 'split' ? (x.i.next?.amount || x.i.monthly || 0) : (x.i.monthly || 0) }));
+}
+/* Plan de remboursement : chaque mois on paie les minimums, puis la somme en plus (et les mensualités des dettes finies)
+   va sur une seule dette : la plus petite (« small ») ou la plus chère (« rate »). Estimation, mois par mois. */
+function debtPlan(extra = 0, method = 'small') {
+  const items = debtItems();
+  const pick = (a, b) => method === 'rate' ? (b.rate - a.rate) || (a.bal - b.bal) : (a.bal - b.bal) || (b.rate - a.rate);
+  const run = E => {
+    const d = items.map(x => ({ ...x, done: false })); let m = 0, interest = 0; const finish = {};
+    while (d.some(x => x.bal > 0) && m < 600) {
+      const before = d.reduce((a, x) => a + x.bal, 0); m++;
+      for (const x of d) if (x.bal > 0) { const it = Math.round(x.bal * x.rate); interest += it; x.bal += it; }
+      let pool = E + d.filter(x => x.done).reduce((a, x) => a + x.min, 0);
+      for (const x of d) if (x.bal > 0) { const p = Math.min(x.min, x.bal); x.bal -= p; pool += x.min - p; }
+      for (const x of d.filter(y => y.bal > 0).sort(pick)) { if (pool <= 0) break; const p = Math.min(pool, x.bal); x.bal -= p; pool -= p; }
+      for (const x of d) if (x.bal <= 0 && !x.done) { x.done = true; finish[x.id] = m; }
+      if (d.reduce((a, x) => a + x.bal, 0) >= before) return { months: null, interest, finish, stuck: d.filter(x => x.bal > 0).map(x => x.name) };
+    }
+    return { months: d.some(x => x.bal > 0) ? null : m, interest, finish, stuck: [] };
+  };
+  const order = [...items].sort(pick);
+  return { items, order, plan: run(extra), base: run(0) };
+}
+/* Part des revenus qui part en crédits : mensualités en cours ÷ revenus moyens des 3 derniers mois */
+function debtShare() {
+  const mins = debtItems().reduce((a, x) => a + x.min, 0); let inc = 0, k = 0;
+  for (let j = 1; j <= 3; j++) { const v = monthTotals(addMonths(thisMonth(), -j)).income; if (v > 0) { inc += v; k++; } }
+  const income = k ? Math.round(inc / k) : 0;
+  return { mins, income, pct: income ? Math.round(mins / income * 100) : null };
 }
 /* Solder : une seule opération, hors budget sauf si demandé ; les mensualités suivantes s'arrêtent */
 function closeLoan(l, o) {
