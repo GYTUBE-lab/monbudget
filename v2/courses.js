@@ -41,7 +41,7 @@ PAGES.courses = function () {
     const list = [...new Set([...used, ...CR_STORES, ...mine])];
     return subTop('Mode Courses') + `<main><section class="card"><h2 style="margin:0 0 4px">Où faites-vous vos courses ?</h2><p class="small" style="margin:0 0 12px">Les prix sont retenus pour chaque enseigne : la prochaine fois, un simple scan suffira.</p>
       <div class="cr-chips">${list.map(n => `<button type="button" class="chip-b" data-cr="store" data-v="${esc(n)}">${esc(n)}</button>`).join('')}</div>
-      <label class="f" style="margin-top:12px">Autre magasin<input id="crStoreIn" list="storeList" placeholder="Ex. Super U Nangis" autocomplete="off"></label>
+      <label class="f" style="margin-top:12px">Autre magasin<input id="crStoreIn" list="storeList" placeholder="Ex. Super U" autocomplete="off"></label>
       <button class="btn full" data-cr="store-in" style="margin-top:10px">Commencer les courses</button></section>
       <p class="tiny" style="margin:4px 6px">Code-barres et prix sont lus sur l’appareil. Seul le code-barres d’un article inconnu est envoyé à Open Food Facts (base publique et gratuite) pour trouver son nom.</p></main>`;
   }

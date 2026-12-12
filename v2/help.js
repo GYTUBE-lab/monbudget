@@ -18,7 +18,7 @@ const HELP = {
     '⑤ Détail si vous voulez (ex. « plein », « thermostat »), puis « Enregistrer la dépense ».'],
     tips: ['Un abonnement (Abonnements) ? La case « Revient chaque mois » est cochée d’office : il sera prévu tous les mois.', '« Dicter » : dites par exemple « 25 euros Leclerc carte ».', '« Détailler le ticket » : un seul achat, plusieurs catégories (courses + produits ménagers).', '« Payé en plusieurs fois » : un achat en 3X, 4X, 10X… réparti sur les mois.'], see: ['nx', 'split', 'courses'] },
   nx: { t: 'Payer en plusieurs fois', d: 'Pour un achat payé en 3, 4, 10 fois ou plus.', steps: [
-    'Tapez le prix total et l’enseigne (ex. « Heatzy »).',
+    'Tapez le prix total et l’enseigne (ex. « Boulangerie Martin »).',
     'Dans « Payé avec », touchez « En plusieurs fois ».',
     'Choisissez « Par qui ? » (PayPal, Oney…) et le nombre de fois.',
     'Corrigez si besoin les dates et montants de l’échéancier, comme sur le plan du marchand.',
