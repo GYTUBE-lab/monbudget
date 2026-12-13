@@ -429,21 +429,28 @@ function dueView() {
   const cards = cardDues(m, acc), done = doneList(m, acc);
   const f = m >= cur ? forecast(m, acc) : null, hold = holdings(t0, acc);
   let h = `<header class="top flat"><div class="top-row"><h1>Échéances</h1>${showAccounts() ? `<select data-change="acc" aria-label="Compte" style="max-width:52%;flex:0 1 auto">${accOptions(acc, true)}</select>` : ''}</div><div class="ctrls">${monthNav()}</div>`;
-  h += `<div class="grid2"><div style="background:var(--teal-d);border-radius:14px;padding:10px 12px"><div class="tiny" style="color:#cfe7e6">Solde aujourd’hui</div><div class="num b" style="font-size:20px">${money(hold.total)}</div></div><div style="background:#fff;color:var(--ink);border-radius:14px;padding:10px 12px"><div class="tiny">${f ? 'Fin du mois prévue' : 'Mois passé'}</div><div class="num b" style="font-size:20px">${f ? money(f.total) : '—'}</div></div></div></header><main style="padding-top:14px">`;
+  h += `<div class="grid2"><div style="background:var(--teal-d);border-radius:14px;padding:10px 12px"><div class="tiny" style="color:#cfe7e6">${m > cur ? 'Début du mois prévu' : 'Solde aujourd’hui'}</div><div class="num b" style="font-size:20px">${money(m > cur ? forecast(addMonths(m, -1), acc).total : hold.total)}</div></div><div style="background:#fff;color:var(--ink);border-radius:14px;padding:10px 12px"><div class="tiny">${f ? 'Fin du mois prévue' : 'Mois passé'}</div><div class="num b" style="font-size:20px">${f ? money(f.total) : '—'}</div></div></div></header><main style="padding-top:14px">`;
   const dueRow = (d, canCheck) => { const ds = dayShort(d.date); return `<div class="row-item"><span class="day"><b>${ds.d}</b>${ds.m}</span><button class="grow" data-act="due-open" data-key="${esc(d.key)}" style="border:0;background:none;text-align:left;padding:0;min-height:44px"><span class="t" style="display:block">${esc(d.label)}</span><span class="s" style="display:block">${d.sched?.note ? esc(d.sched.note) + ' · ' : ''}${d.type === 'transfer' ? 'Virement → ' + esc(accName(d.toAccount)) : (d.sched ? payLabel(d.sched.payment) : 'Prévue') + (showAccounts() ? ' · ' + esc(accName(d.account)) : '')}${canCheck ? '' : ' · <b class="' + (d.type === 'income' ? 'pos' : d.type === 'transfer' ? '' : 'neg') + '">' + (d.type === 'income' ? '+' : d.type === 'transfer' ? '⇄ ' : '−') + money(d.amount) + '</b>'}</span></button>${canCheck ? `<span class="amt ${d.type === 'income' ? 'pos' : d.type === 'transfer' ? '' : 'neg'}" style="margin-right:2px">${d.type === 'income' ? '+' : d.type === 'transfer' ? '⇄ ' : '−'}${moneyR(d.amount)}</span><button class="check" data-act="due-ok" data-key="${esc(d.key)}" aria-label="Confirmer ${esc(d.label)}">${ic('check', 22, 2.6)}</button>` : ''}</div>`; };
   { // Total des échéances restantes du mois
     const rest = [...past, ...next], futCards = cards.filter(c => m > cur || c.date > t0);
-    const dep = rest.filter(d => d.type === 'expense').reduce((x, d) => x + d.amount, 0), rev = rest.filter(d => d.type === 'income').reduce((x, d) => x + d.amount, 0);
-    const trs = rest.filter(d => d.type === 'transfer'), trOut = trs.filter(d => !acc || d.account === acc).reduce((x, d) => x + d.amount, 0), trIn = acc ? trs.filter(d => d.toAccount === acc).reduce((x, d) => x + d.amount, 0) : 0;
-    const card = futCards.reduce((x, c) => x + c.amount, 0), net = rev - dep - card + (acc ? trIn - trOut : 0);
+    let dep = rest.filter(d => d.type === 'expense').reduce((x, d) => x + d.amount, 0), rev = rest.filter(d => d.type === 'income').reduce((x, d) => x + d.amount, 0);
+    const trs = rest.filter(d => d.type === 'transfer');
+    let trOut = trs.filter(d => !acc || d.account === acc).reduce((x, d) => x + d.amount, 0), trIn = acc ? trs.filter(d => d.toAccount === acc).reduce((x, d) => x + d.amount, 0) : 0;
+    let card = futCards.reduce((x, c) => x + c.amount, 0), net = rev - dep - card + (acc ? trIn - trOut : 0);
+    let nDep = rest.filter(d => d.type === 'expense').length, nRev = rest.filter(d => d.type === 'income').length;
+    // Mois courant ou à venir : compté le jour où l'argent bouge (comme « Fin du mois prévue »), pour que les chiffres se suivent d'un mois à l'autre
+    const fl = m >= cur ? monthFlows(m, acc) : null;
+    if (fl) { dep = fl.dep; rev = fl.rev; card = fl.card; trOut = fl.trOut; trIn = acc ? fl.trIn : 0; net = fl.net; nDep = fl.nDep; nRev = fl.nRev; }
+    const startM = m > cur ? forecast(addMonths(m, -1), acc).total : null;
     const doneNet = done.reduce((x, t) => x + (t.treatment === 'transfer' ? (acc ? (t.type === 'income' ? t.amount : -t.amount) : 0) : t.type === 'income' ? t.amount : -t.amount), 0);
     const kv = (k, v, cls = '', bold = false) => `<div class="kv${bold ? ' tot' : ''}"><span>${k}</span><span class="num ${cls}">${v}</span></div>`;
-    if (rest.length || futCards.length) h += `<div class="sec">Total ${m === cur ? 'restant ce mois-ci' : 'du mois'}</div><div class="kvbox">`
-      + (dep ? kv(`Prélèvements et dépenses <span class="tiny">(${rest.filter(d => d.type === 'expense').length})</span>`, '−' + money(dep), 'neg') : '')
+    if (fl ? (dep || card || rev || trOut || trIn) : (rest.length || futCards.length)) h += `<div class="sec">Total ${m === cur ? 'restant ce mois-ci' : 'du mois'}</div><div class="kvbox">`
+      + (dep ? kv(`Prélèvements et dépenses <span class="tiny">(${nDep})</span>`, '−' + money(dep), 'neg') : '')
       + (card ? kv('Carte différée', '−' + money(card), 'neg') : '')
-      + (rev ? kv(`Revenus <span class="tiny">(${rest.filter(d => d.type === 'income').length})</span>`, '+' + money(rev), 'pos') : '')
+      + (rev ? kv(`Revenus <span class="tiny">(${nRev})</span>`, '+' + money(rev), 'pos') : '')
       + (trOut || trIn ? (acc ? (trOut ? kv('Virements vers mes comptes', '−' + money(trOut), 'neg') : '') + (trIn ? kv('Virements reçus de mes comptes', '+' + money(trIn), 'pos') : '') : kv('Virements entre mes comptes <span class="tiny">(sans effet sur le total)</span>', '⇄ ' + money(trOut))) : '')
       + kv('Total', (net > 0 ? '+' : '') + money(net), net < 0 ? 'neg' : 'pos', true)
+      + (startM !== null && f ? kv('Début du mois prévu', money(startM)) + kv('Fin du mois prévue', money(f.total), '', true) : '')
       + (done.length ? `<div class="tiny" style="padding:0 0 8px">Déjà passées ce mois-ci : ${(doneNet > 0 ? '+' : '') + money(doneNet)} (${done.length})</div>` : '') + `</div>`;
   }
   if (past.length) h += `<div class="sec">Passées ? Touchez ✓ pour confirmer</div><section class="card list">${past.map(d => dueRow(d, true)).join('')}</section>`;

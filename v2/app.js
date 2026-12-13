@@ -505,6 +505,42 @@ function forecastAt(end, acc = '') {
   }
   return { total, missing };
 }
+/* Mouvements d'argent d'un mois (mois courant : ce qui reste à passer ; mois à venir : tout le mois),
+   comptés le jour où l'argent quitte ou arrive sur le compte, exactement comme forecastAt.
+   Ainsi : fin du mois précédent (ou solde d'aujourd'hui) + net = fin du mois prévue. Ne modifie aucune donnée. */
+function monthFlows(m, acc = '') {
+  const cur = thisMonth(), hi = endOfMonth(m), lo = m === cur ? null : endOfMonth(addMonths(m, -1)), t0 = today();
+  const r = { dep: 0, nDep: 0, card: 0, rev: 0, nRev: 0, trOut: 0, trIn: 0, net: 0 };
+  const has = id => { const a = accountById(id); return a && a.opening != null && !a.archived && (!acc || id === acc); };
+  const inWin = d => d <= hi && (lo === null || d > lo);
+  for (let mm = cur; mm <= m; mm = addMonths(mm, 1)) {
+    for (const d of dueList(mm)) {
+      if (d.type === 'transfer') { if (inWin(d.date)) { if (has(d.account)) r.trOut += d.amount; if (has(d.toAccount)) r.trIn += d.amount; } continue; }
+      if (!has(d.account)) continue;
+      const s = d.sched, a = accountById(d.account);
+      let cd = d.tx ? cashDate(d.tx) : d.date, isCard = !!d.tx && d.tx.payment === 'deferred';
+      if (!d.tx && s && s.payment === 'card' && isDeferredAcc(a)) { cd = dueDateFor(a, d.date); isCard = true; }
+      if (!inWin(cd)) continue;
+      if (isCard) r.card += d.type === 'income' ? -d.amount : d.amount;
+      else if (d.type === 'income') { r.rev += d.amount; r.nRev++; } else { r.dep += d.amount; r.nDep++; }
+    }
+    if (monthIndex(m) - monthIndex(mm) > 24) break;
+  }
+  const low = lo === null ? t0 : lo; // opérations réelles : après aujourd'hui (mois courant) ou après la fin du mois précédent
+  for (const a of activeAccounts()) {
+    if (!has(a.id)) continue;
+    for (const t of state.transactions) {
+      if (t.account !== a.id || isPlanned(t)) continue;
+      const d = cashDate(t); if (!(d >= a.start) || d <= low || d > hi) continue;
+      const v = cashDelta(t); if (!v) continue;
+      if (t.treatment === 'transfer') { if (v < 0) r.trOut -= v; else r.trIn += v; }
+      else if (t.payment === 'deferred') r.card -= v;
+      else if (v > 0) { r.rev += v; r.nRev++; } else { r.dep -= v; r.nDep++; }
+    }
+  }
+  r.net = r.rev - r.dep - r.card + r.trIn - r.trOut;
+  return r;
+}
 const prevDay = d => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() - 1); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); };
 /* Prochain revenu prévu (échéance) après aujourd'hui */
 function nextIncome(acc = '', from = today()) {
