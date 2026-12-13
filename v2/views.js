@@ -362,7 +362,7 @@ function opsView() {
   // Que des chiffres (« 24 », « 24,9 ») : recherche par montant — 24 trouve 24,00 € à 24,99 €
   const qa = (ui.q || '').trim().replace(/\s|€/g, '').replace('.', ','), byAmount = /^\d+(,\d{0,2})?$/.test(qa);
   const amtHit = t => { const a = amountInput(t.amount); return qa.includes(',') ? a.startsWith(qa) : a.split(',')[0] === qa; };
-  let list = q ? state.transactions.filter(t => (byAmount ? amtHit(t) : norm(t.label + ' ' + t.category + ' ' + (t.subcategory || '') + ' ' + (t.note || '') + ' ' + storeOf(t) + ' ' + amountInput(t.amount)).includes(q)) && (!ui.acc || t.account === ui.acc)).sort((a, b) => b.date.localeCompare(a.date)) : monthTx(ui.month, ui.acc);
+  let list = q ? state.transactions.filter(t => (byAmount ? amtHit(t) : norm(t.label + ' ' + t.category + ' ' + (t.subcategory || '') + ' ' + (t.note || '') + ' ' + storeOf(t) + ' ' + payWords(t) + ' ' + amountInput(t.amount)).includes(q)) && (!ui.acc || t.account === ui.acc)).sort((a, b) => b.date.localeCompare(a.date)) : monthTx(ui.month, ui.acc);
   if (ui.ops === 'expense') list = list.filter(t => t.type === 'expense' && t.treatment !== 'transfer');
   if (ui.ops === 'income') list = list.filter(t => t.type === 'income' && t.treatment !== 'transfer');
   if (ui.ops === 'planned') list = list.filter(isPlanned);
@@ -406,6 +406,8 @@ function opsView() {
   return h + '</main>';
 }
 
+/* Mots de « Payé avec », pour que la recherche trouve aussi le moyen de paiement (ex. « prélèvement ») */
+const payWords = t => ({ deferred: 'Carte différée', card: 'Carte', directDebit: 'Prélèvement', cash: 'Espèces', cheque: 'Chèque', transfer: 'Virement' }[t.payment] || '');
 /* ---------- Total d'une recherche (Opérations) ---------- */
 const sumNet = L => L.reduce((a, t) => a + (t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : 0), 0);
 const signedMoney = c => (c < 0 ? '−' : c > 0 ? '+' : '') + money(Math.abs(c));
