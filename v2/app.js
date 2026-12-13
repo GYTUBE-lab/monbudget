@@ -541,6 +541,45 @@ function monthFlows(m, acc = '') {
   r.net = r.rev - r.dep - r.card + r.trIn - r.trOut;
   return r;
 }
+/* Accueil : l'argent du mois SUR LE COMPTE (entrées / sorties comptées le jour où elles passent sur le compte).
+   La carte différée compte le mois de son prélèvement (achats de novembre → sorties de décembre).
+   Déjà passé = opérations réelles jusqu'à aujourd'hui ; à venir = le reste (échéances, carte différée à débiter). Ne modifie rien. */
+function cashMonth(m, g = 'all', acc = '') {
+  const cur = thisMonth(), t0 = today(), lo = endOfMonth(addMonths(m, -1)), hi = endOfMonth(m), nx = endOfMonth(addMonths(m, 1));
+  const r = { inDone: 0, outDone: 0, inNext: 0, outNext: 0, card: 0, cardDates: new Set(), cardFrom: new Set(), nextCard: 0, nextCardDates: new Set() };
+  const accOk = id => { const a = accountById(id); return a && !a.archived && (!acc || id === acc); };
+  const share = (cat, splits, amount) => splits?.length ? splits.filter(l => inView(l.category, g)).reduce((x, l) => x + l.amount, 0) : (inView(cat, g) ? amount : 0);
+  const add = (v, done) => { if (v > 0) { if (done) r.inDone += v; else r.inNext += v; } else if (v < 0) { if (done) r.outDone -= v; else r.outNext -= v; } };
+  for (const t of state.transactions) {
+    if (isPlanned(t) || t.treatment === 'settlement' || !accOk(t.account)) continue;
+    const d = cashDate(t);
+    if (t.payment === 'deferred' && t.date.startsWith(m) && d > hi && d <= nx) { const v = share(t.category, t.splits, t.amount) * (t.type === 'income' ? -1 : 1); if (v) { r.nextCard += v; r.nextCardDates.add(d); } }
+    if (d <= lo || d > hi) continue;
+    let v;
+    if (t.treatment === 'transfer') { if (!acc) continue; v = cashDelta(t); }
+    else v = share(t.category, t.splits, t.amount) * (t.type === 'income' ? 1 : -1);
+    if (!v) continue;
+    add(v, d <= t0);
+    if (t.payment === 'deferred') { r.card -= v; r.cardDates.add(d); r.cardFrom.add(t.date.slice(0, 7)); }
+  }
+  if (m >= cur) for (let mm = cur; mm <= addMonths(m, 1); mm = addMonths(mm, 1)) {
+    for (const d of dueList(mm)) {
+      if (d.type === 'transfer') { if (!acc || d.date <= lo || d.date > hi) continue; if (d.account === acc) add(-d.amount, false); if (d.toAccount === acc) add(d.amount, false); continue; }
+      if (!accOk(d.account)) continue;
+      const s = d.sched, a = accountById(d.account);
+      let cd = d.tx ? cashDate(d.tx) : d.date, isCard = !!d.tx && d.tx.payment === 'deferred';
+      if (!d.tx && s && s.payment === 'card' && isDeferredAcc(a)) { cd = dueDateFor(a, d.date); isCard = true; }
+      const v = share(d.category, d.tx?.splits, d.amount) * (d.type === 'income' ? 1 : -1); if (!v) continue;
+      if (isCard && d.date.startsWith(m) && cd > hi && cd <= nx) { r.nextCard -= v; r.nextCardDates.add(cd); }
+      if (cd <= lo || cd > hi || mm > m) continue;
+      add(v, false);
+      if (isCard) { r.card -= v; r.cardDates.add(cd); r.cardFrom.add(d.date.slice(0, 7)); }
+    }
+  }
+  r.in = r.inDone + r.inNext; r.out = r.outDone + r.outNext; r.net = r.in - r.out;
+  r.end = m < cur ? holdings(hi, acc).total : forecast(m, acc).total;
+  return r;
+}
 const prevDay = d => { const x = new Date(d + 'T12:00:00'); x.setDate(x.getDate() - 1); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); };
 /* Prochain revenu prévu (échéance) après aujourd'hui */
 function nextIncome(acc = '', from = today()) {
