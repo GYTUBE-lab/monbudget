@@ -300,6 +300,7 @@ const syncChip = () => `<button class="chip" id="syncChip" data-act="sync-chip" 
 /* ---------- Accueil ---------- */
 function home() {
   if (ui.group !== 'all' && ui.group !== 'perso' && !tabGroups().some(x => x.id === ui.group)) ui.group = 'all';
+  if (!tabGroups().length) ui.group = 'all'; // plus d'activité suivie à part : pas de vue « Personnel »
   const m = ui.month, acc = ui.acc, g = ui.group;
   const views = [['all', 'Tout'], ...(tabGroups().length ? [['perso', 'Personnel'], ...tabGroups().map(x => [x.id, x.name])] : [])];
   const seg = views.length > 1 ? views.map(([k, l]) => `<button data-act="group" data-g="${esc(k)}" aria-pressed="${g === k}">${esc(l)}</button>`).join('') : '';
@@ -337,14 +338,18 @@ function cashBlock(m, g, acc) {
   const c = cashMonth(m, g, acc), cur = thisMonth(), mon = monthLabel(m).split(' ')[0], monL = mon.toLowerCase();
   const fr = ds => [...ds].sort().map(d => dateFR(d).slice(0, 5)).join(', ');
   const mname = ym => MONTHS[Number(ym.slice(5)) - 1];
-  const bar = (done, all, cls) => all > 0 ? `<div class="cm-bar ${cls}"><i style="width:${Math.min(100, Math.round(done / all * 100))}%"></i></div>` : '';
-  const split = (done, next, a, b) => m < cur || !next ? '' : `<div class="tiny">${moneyR(done)} ${a} · ${moneyR(next)} à venir</div>`;
+  const bar = (done, all, cls) => all > 0 && m === cur ? `<div class="cm-bar ${cls}"><i style="width:${Math.min(100, Math.round(done / all * 100))}%"></i></div>` : '';
+  const split = (done, next, a, b) => m !== cur || !next ? '' : `<div class="tiny">${moneyR(done)} ${a} · ${moneyR(next)} à venir</div>`;
   let h = `<div class="cm"><div class="cm-h">En ${esc(monL)}, sur le compte${g !== 'all' ? ' · ' + esc(g === 'perso' ? 'Personnel' : groupName(g)) : ''}</div>`;
   h += `<div class="cm-row"><span>Entrées</span><b class="pos num">+${moneyR(c.in)}</b></div>${bar(c.inDone, c.in, 'in')}${split(c.inDone, c.inNext, 'déjà reçus')}`;
   h += `<div class="cm-row" style="margin-top:10px"><span>Sorties</span><b class="num" style="color:var(--neg)">−${moneyR(c.out)}</b></div>${bar(c.outDone, c.out, 'out')}${split(c.outDone, c.outNext, 'déjà sortis')}`;
   if (c.card > 0) h += `<div class="cm-card">${ic('card', 16)}<span>dont <b>${money(c.card)}</b> de carte différée${c.cardFrom.size ? ' (achats de ' + esc([...c.cardFrom].sort().map(mname).join(' et ')) + ')' : ''}, <b>prélevés le ${fr(c.cardDates)}</b></span></div>`;
   h += `<div class="cm-tot"><span><b>${esc(mon)}</b> <span class="tiny">entrées − sorties</span></span><b class="num ${c.net < 0 ? 'neg' : 'pos'}">${c.net > 0 ? '+' : c.net < 0 ? '−' : ''}${moneyR(Math.abs(c.net))}</b></div>`;
   h += `<div class="cm-end"><b>Sur le compte au ${dateFR(endOfMonth(m)).slice(0, 5)}${m >= cur ? ' <span class="tiny">(prévu)</span>' : ''}</b><b class="num big2">${money(c.end)}</b></div>`;
+  if (g !== 'all') { // vue Personnel (ou autre activité) : le solde, lui, est celui de tout le compte
+    const all = cashMonth(m, 'all', acc), oi = all.in - c.in, oo = all.out - c.out;
+    if (oi || oo) h += `<div class="tiny" style="margin-top:-2px">Tout le compte, ${esc(g === 'perso' ? tabGroups().map(x => x.name).join(', ') : 'Personnel')} compris : ${oi ? '+' + moneyR(oi) + ' d’entrées' : ''}${oi && oo ? ', ' : ''}${oo ? '−' + moneyR(oo) + ' de sorties' : ''}</div>`;
+  }
   if (c.nextCard > 0) h += `<div class="cm-next">${ic('r', 16)}<span>Achats carte de ${esc(monL)} : <b>${money(c.nextCard)}</b>, prélevés le ${fr(c.nextCardDates)} → comptés en <b>${esc(mname(addMonths(m, 1)))}</b></span></div>`;
   return h + '</div>';
 }
@@ -558,10 +563,11 @@ const PAGES = {
     return h + `<button class="btn full" data-act="budget" data-cat="">${ic('plus', 18)} Nouvelle enveloppe</button></main>`;
   },
   bilan() {
+    if (ui.bilanGroup === 'bungalow' && !hasBungalow()) ui.bilanGroup = 'all';
     const y = ui.year, g = ui.bilanGroup; const ms = []; let ti = 0, te = 0; const cats = {};
     for (let i = 1; i <= 12; i++) { const r = monthTotals(y + '-' + pad(i), g); ms.push(r); ti += r.income; te += r.expense; for (const [k, v] of Object.entries(r.byCat)) if (k.startsWith('expense|')) cats[k.slice(8)] = (cats[k.slice(8)] || 0) + v; }
     const max = Math.max(1, ...ms.flatMap(r => [r.income, r.expense]));
-    const seg = ['all:Tout', 'perso:Perso', 'bungalow:Bungalow'].map(x => { const [k, l] = x.split(':'); return `<button data-act="bilan-group" data-g="${k}" aria-pressed="${g === k}">${l}</button>`; }).join('');
+    const seg = ['all:Tout', 'perso:Perso', ...(hasBungalow() ? ['bungalow:Bungalow'] : [])].map(x => { const [k, l] = x.split(':'); return `<button data-act="bilan-group" data-g="${k}" aria-pressed="${g === k}">${l}</button>`; }).join('');
     let h = subTop('Bilan annuel') + `<main><div class="ctrls" style="justify-content:space-between"><div class="month" style="background:#fff"><button data-act="year" data-d="-1" aria-label="Année précédente" style="color:var(--ink)">${ic('l', 16, 2.4)}</button><span style="min-width:60px">${y}</span><button data-act="year" data-d="1" aria-label="Année suivante" style="color:var(--ink)">${ic('r', 16, 2.4)}</button></div><div class="seg light" style="flex:1;max-width:280px">${seg}</div></div>`;
     h += `<section class="card"><div class="small" style="display:flex;gap:14px;margin-bottom:8px"><span><span class="dot" style="background:var(--teal)"></span>Revenus</span><span><span class="dot" style="background:#f0a487"></span>Dépenses</span></div><div class="chart" role="img" aria-label="Revenus et dépenses par mois en ${y}">${ms.map(r => `<div><i style="height:${r.income / max * 100}%;background:var(--teal)"></i><i style="height:${r.expense / max * 100}%;background:#f0a487"></i></div>`).join('')}</div><div class="months" aria-hidden="true">${'JFMAMJJASOND'.split('').map(c => `<span>${c}</span>`).join('')}</div></section>`;
     h += `<section class="grid3"><div class="card" style="padding:12px"><div class="tiny">Revenus</div><div class="b pos">${moneyR(ti)}</div></div><div class="card" style="padding:12px"><div class="tiny">Dépenses</div><div class="b neg">${te ? '−' : ''}${moneyR(te)}</div></div><div class="card" style="padding:12px"><div class="tiny">Différence</div><div class="b ${ti - te < 0 ? 'neg' : ''}">${moneyR(ti - te)}</div></div></section>`;
@@ -748,7 +754,7 @@ function addMenu() {
   const big = (form, bg, sh, sign, t, s) => `<button type="button" class="add-big" data-act="form" data-form="${form}" style="background:${bg};box-shadow:0 4px 0 ${sh}"><span class="add-big-t">${sign} ${t}</span><span class="add-big-s">${s}</span></button>`;
   const rows = [['cash', 'wallet', 'Caisse (espèces)', 'Entrée, sortie, comptage', '#5B3F8C', '#3A2660'], ['courses', 'cart', 'Mode Courses', 'Scanner, total en direct', '#3A5E7A', '#233E54'],
     ['cb', 'card', 'Achat carte bleue', state.accounts.some(a => !a.archived && isDeferredAcc(a)) ? 'Débitée le 10 du mois suivant' : 'Dépense payée par carte', '#6B4C4C', '#463030'], ['atm', 'atm', 'Retrait distributeur', 'Ne compte pas dans le budget', '#466B67', '#2C4744'],
-    ['sale', 'ptag', 'Vente', 'Brocante, avec rendu de monnaie', '#80682F', '#57461C'], ['bungalow', 'house', 'Revenu bungalow', 'Direct, Airbnb ou Booking', '#44735A', '#2A4D3A'],
+    ['sale', 'ptag', 'Vente', 'Brocante, avec rendu de monnaie', '#80682F', '#57461C'], ...(hasBungalow() ? [['bungalow', 'house', 'Revenu bungalow', 'Direct, Airbnb ou Booking', '#44735A', '#2A4D3A']] : []),
     ['transfer', 'transfer', 'Virement', 'Entre mes comptes, hors budget', '#55547A', '#373654'], ['debt', 'coins', 'Dette ou emprunt', 'Crédit, retard, prêt entre proches', '#8A4B32', '#5E2F1D'], ['schedule', 'cal', 'Nouvelle échéance', 'Prélèvement, crédit, salaire', '#76475F', '#502E40']];
   openSheet('Ajouter', `<button class="btn ghost full" data-act="form" data-form="dict" style="min-height:58px;font-size:16px">${ic('mic', 22)} Dicter une opération</button>
     <div class="grid2" style="margin-top:12px">${big('expense', '#A9473A', '#6E2A20', '−', 'Dépense', 'Achat, facture')}${big('income', '#3F7A58', '#25503A', '+', 'Revenu', 'Salaire, pension…')}</div>

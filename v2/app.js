@@ -127,6 +127,8 @@ const groupsList = () => state.groups || DEFAULT_GROUPS();
 const groupById = id => groupsList().find(g => g.id === id);
 const groupName = id => groupById(id)?.name || 'Vie courante';
 const tabGroups = () => groupsList().filter(g => g.tab && g.id !== 'perso');
+/* Le bungalow n'apparaît (menu +, Bilan) que si l'utilisateur le suit à part (Réglages › Groupes › « Suivi à part ») */
+const hasBungalow = () => !!groupById('bungalow')?.tab;
 /* view : 'all' | 'perso' (tout sauf les groupes suivis à part) | id d'un groupe */
 function inView(category, view) {
   if (!view || view === 'all') return true;
