@@ -225,7 +225,7 @@ function triage(i = 0) {
 const formAcc = () => { const a = ui.acc && accountById(ui.acc); return a && !a.archived ? a.id : defaultAccountId(); };
 
 /* ---------- État de l'interface ---------- */
-const ui = { tab: 'home', page: null, month: thisMonth(), acc: '', group: 'all', ops: 'all', q: '', year: new Date().getFullYear(), bilanGroup: 'all', onboard: null };
+const ui = { tab: 'home', page: null, month: thisMonth(), acc: '', group: 'all', ops: 'all', q: '', qMonth: '', year: new Date().getFullYear(), bilanGroup: 'all', onboard: null };
 try { const g = localStorage.getItem(ED.key + '-ui-group'); if (g) ui.group = g; } catch {}
 const toast = (msg, ms = 2600) => { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('on'), ms); };
 const amtCls = t => t.treatment === 'transfer' || t.treatment === 'settlement' ? 'tiny' : t.type === 'income' ? 'pos' : 'neg';
@@ -267,7 +267,7 @@ const NEG_RE = /^\s*[−-]\s?\d/;
 function redNegatives(root = document.body) {
   for (const el of root.querySelectorAll('span,b,strong,div,td,p,small,em')) {
     const f = el.firstChild; if (!f || f.nodeType !== 3 || !NEG_RE.test(f.nodeValue)) continue;
-    if (el.closest('input,textarea,select,.den')) continue;
+    if (el.closest('input,textarea,select,.den,.qtot')) continue; // .qtot : fond foncé, montants en blanc
     if (el.dataset.neg !== '1') { el.dataset.neg = '1'; el.classList.add('neg'); el.classList.remove('pos'); el.style.setProperty('color', 'var(--neg)', 'important'); }
   }
 }
@@ -362,7 +362,7 @@ function opsView() {
   // Que des chiffres (« 24 », « 24,9 ») : recherche par montant — 24 trouve 24,00 € à 24,99 €
   const qa = (ui.q || '').trim().replace(/\s|€/g, '').replace('.', ','), byAmount = /^\d+(,\d{0,2})?$/.test(qa);
   const amtHit = t => { const a = amountInput(t.amount); return qa.includes(',') ? a.startsWith(qa) : a.split(',')[0] === qa; };
-  let list = q ? state.transactions.filter(t => (byAmount ? amtHit(t) : norm(t.label + ' ' + t.category + ' ' + (t.subcategory || '') + ' ' + (t.note || '') + ' ' + storeOf(t) + ' ' + amountInput(t.amount)).includes(q)) && (!ui.acc || t.account === ui.acc)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 300) : monthTx(ui.month, ui.acc);
+  let list = q ? state.transactions.filter(t => (byAmount ? amtHit(t) : norm(t.label + ' ' + t.category + ' ' + (t.subcategory || '') + ' ' + (t.note || '') + ' ' + storeOf(t) + ' ' + amountInput(t.amount)).includes(q)) && (!ui.acc || t.account === ui.acc)).sort((a, b) => b.date.localeCompare(a.date)) : monthTx(ui.month, ui.acc);
   if (ui.ops === 'expense') list = list.filter(t => t.type === 'expense' && t.treatment !== 'transfer');
   if (ui.ops === 'income') list = list.filter(t => t.type === 'income' && t.treatment !== 'transfer');
   if (ui.ops === 'planned') list = list.filter(isPlanned);
@@ -370,6 +370,11 @@ function opsView() {
   if (ui.ops === 'deferred') list = list.filter(isDef);
   if (ui.ops === 'unchecked') list = list.filter(t => !isChecked(t) && !isPlanned(t));
   const todoSet = new Set(todoTx().map(t => t.id)); if (ui.ops === 'todo') list = list.filter(t => todoSet.has(t.id));
+  // Recherche : mois des résultats, puis filtre sur le mois choisi (« Tout » = tous les mois)
+  const qMonths = q ? [...new Set(list.map(t => t.date.slice(0, 7)))].sort().reverse() : [];
+  ui._qMonths = qMonths;
+  if (q && ui.qMonth) list = list.filter(t => t.date.slice(0, 7) === ui.qMonth);
+  const shown = q ? list.slice(0, 300) : list;
   const nTodo = monthTx(ui.month, ui.acc).filter(t => todoSet.has(t.id)).length;
   const nPlanned = monthTx(ui.month, ui.acc).filter(isPlanned).length;
   const f = (k, l) => `<button class="pill s" data-act="ops-filter" data-f="${k}" aria-pressed="${ui.ops === k}">${l}</button>`;
@@ -381,7 +386,7 @@ function opsView() {
   h += `<div class="pills">${f('all', 'Toutes')}${f('expense', 'Dépenses')}${f('income', 'Revenus')}${f('planned', 'Prévues' + (nPlanned ? ' · ' + nPlanned : ''))}${hasDef || ui.ops === 'deferred' ? f('deferred', 'Carte différée') : ''}${ui.point || ui.ops === 'unchecked' ? f('unchecked', 'Non pointées · ' + nUnchk) : ''}${nTodo || ui.ops === 'todo' ? f('todo', 'À classer · ' + nTodo) : ''}</div>${nTodo ? `<button class="btn ghost full" data-act="triage" style="margin-top:8px">${cico(TODO_CAT, true)} Classer ${todoTx().length > 1 ? 'les ' + todoTx().length + ' opérations' : 'l’opération'} à catégoriser</button>` : ''}</div><main>`;
   if (!q && !ui.point) { const hl = harmonizeList(); let off = ''; try { off = localStorage.getItem(ED.key + '-harmo-off') || ''; } catch { }
     if (hl.length && off !== String(hl.length)) h += `<section class="card" style="padding:10px 12px;display:flex;gap:10px;align-items:center;background:#fff6e5;border:1px solid #f0d49a"><span style="font-size:20px" aria-hidden="true">✨</span><span class="grow" style="font-size:13.5px"><b>${hl.length} nom${hl.length > 1 ? 's' : ''} à harmoniser</b><span class="tiny" style="display:block">${hl.slice(0, 3).map(x => '« ' + esc(x.t.label) + ' »').join(', ')}${hl.length > 3 ? '…' : ''}</span></span><button class="btn small" data-act="harmo">Voir</button><button class="x" data-act="harmo-off" data-v="${hl.length}" aria-label="Masquer" style="background:none">${ic('x', 16)}</button></section>`; }
-  if (q) h += `<p class="small" style="margin:0">${list.length} résultat${list.length > 1 ? 's' : ''} sur tous les mois${byAmount ? ' · montant ' + (qa.includes(',') ? esc(qa) + '…' : 'de ' + esc(qa) + ',00 à ' + esc(qa) + ',99') + ' €' : ''}</p>`;
+  if (q) h += searchTotal(list, qMonths, byAmount ? ' · montant ' + (qa.includes(',') ? esc(qa) + '…' : 'de ' + esc(qa) + ',00 à ' + esc(qa) + ',99') + ' €' : '');
   if (ui.ops === 'deferred' && list.length) {
     const buys = list.filter(t => t.payment === 'deferred'), tot = buys.reduce((a, t) => a + (t.type === 'income' ? -t.amount : t.amount), 0), dues = [...new Set(buys.map(t => t.dueDate))].sort();
     h += `<section class="card head" style="padding:12px 16px;flex-wrap:wrap;gap:4px"><span><b>${buys.length} achat${buys.length > 1 ? 's' : ''} carte différée</b><span class="tiny" style="display:block">${dues.length ? 'Débité' + (dues.length > 1 ? 's les ' : ' le ') + dues.map(d => dateFR(d).slice(0, 5)).join(', ') : ''}${list.length > buys.length ? ' · + débit global de la carte' : ''}</span></span><b class="neg num">−${money(tot)}</b></section>`;
@@ -391,12 +396,28 @@ function opsView() {
     h += `<section class="card" style="padding:12px 16px;border:2px solid var(--teal)"><b>Pointage avec le relevé</b><p class="tiny" style="margin:4px 0 0">Touchez une opération pour la pointer ✓ quand elle figure sur votre relevé bancaire (les lignes importées de la banque sont pointées d’office). Touchez à nouveau pour enlever le pointage (le pointage ne modifie pas l’opération). La corbeille supprime une opération en trop.</p>${acc ? `<div class="head" style="margin-top:8px"><span>Solde pointé · ${esc(accName(acc))}</span><b class="num">${cb == null ? '—' : money(cb)}</b></div><p class="tiny" style="margin:2px 0 0">À comparer avec le solde de votre relevé. S’ils diffèrent, regardez les opérations « Non pointées ».</p>` : `<p class="tiny b" style="margin:6px 0 0">Choisissez un compte en haut pour voir le solde pointé.</p>`}${ui.undoDel ? `<button class="btn ghost full" data-act="point-undo" style="margin-top:8px">↩ Annuler la suppression de « ${esc(ui.undoDel.txs[0].label)} »</button>` : ''}<button class="btn ghost full" data-act="point-mode" style="margin-top:8px">Terminer le pointage</button></section>`;
   }
   if (!list.length) return h + `<p class="empty">Aucune opération${q ? ' trouvée' : ' ce mois-ci'}.</p></main>`;
-  const byDay = new Map(); for (const t of list) { const k = t.date; if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(t); }
+  const byDay = new Map(); for (const t of shown) { const k = t.date; if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(t); }
+  let curM = '';
   for (const [d, ts] of byDay) {
     const dt = new Date(d + 'T12:00:00');
+    if (q && !ui.qMonth && d.slice(0, 7) !== curM) { curM = d.slice(0, 7); const ml = list.filter(t => t.date.slice(0, 7) === curM); h += `<div class="msec"><b>${esc(monthLabel(curM))}</b><span>${ml.length} · ${signedMoney(sumNet(ml))}</span></div>`; }
     h += `<div class="sec">${dt.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: q ? 'numeric' : undefined })}</div><section class="card list">${ts.map(t => ui.point ? pointRow(t) : txRow(t)).join('')}</section>`;
   }
   return h + '</main>';
+}
+
+/* ---------- Total d'une recherche (Opérations) ---------- */
+const sumNet = L => L.reduce((a, t) => a + (t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : 0), 0);
+const signedMoney = c => (c < 0 ? '−' : c > 0 ? '+' : '') + money(Math.abs(c));
+function searchTotal(list, months, extra) {
+  const out = list.filter(t => t.type === 'expense').reduce((a, t) => a + t.amount, 0), inc = list.filter(t => t.type === 'income').reduce((a, t) => a + t.amount, 0);
+  const opts = [...new Set([...months, ...(ui.qMonth ? [ui.qMonth] : [])])].sort().reverse();
+  return `<section class="card qtot" aria-label="Total de la recherche"><div class="qtot-h"><span>Total pour « ${esc(ui.q.trim())} »${extra}</span><span>${list.length} opération${list.length > 1 ? 's' : ''}</span></div>`
+    + `<div class="qtot-big num">${signedMoney(inc - out)}</div>`
+    + `<div class="qtot-io"><span>Sorti<b class="num">${out ? '−' + money(out) : money(0)}</b></span><span>Rentré<b class="num">${inc ? '+' + money(inc) : money(0)}</b></span></div>`
+    + `<div class="qtot-m" role="group" aria-label="Choisir le mois"><button data-act="q-month" data-d="-1" aria-label="Mois précédent">${ic('l', 18, 2.4)}</button>`
+    + `<select data-change="q-month" aria-label="Mois"><option value="" ${ui.qMonth ? '' : 'selected'}>Tous les mois</option>${opts.map(m => `<option value="${m}" ${m === ui.qMonth ? 'selected' : ''}>${esc(monthLabel(m))}</option>`).join('')}</select>`
+    + `<button data-act="q-month" data-d="1" aria-label="Mois suivant">${ic('r', 18, 2.4)}</button><button class="qtot-all" data-act="q-month-all" aria-pressed="${!ui.qMonth}">Tout</button></div></section>`;
 }
 
 /* ---------- Échéances ---------- */
@@ -1738,7 +1759,7 @@ function act(name, b) {
     case 'bilan-group': ui.bilanGroup = b.dataset.g; render(); break;
     case 'ops-filter': ui.ops = b.dataset.f; render(); break;
     case 'card-point': ui.cardPoint = !ui.cardPoint; ui.undoDel = null; render(); break;
-    case 'store-search': ui.tab = 'ops'; ui.page = null; ui.q = b.dataset.q; ui.ops = 'all'; render(); break;
+    case 'store-search': ui.tab = 'ops'; ui.page = null; ui.q = b.dataset.q; ui.qMonth = ''; ui.ops = 'all'; render(); break;
     case 'stores': storesSheet(); break;
     case 'cash-create': cashCreate(); break;
     case 'purge': purgeSheet(); break;
@@ -1755,7 +1776,9 @@ function act(name, b) {
     case 'harmo': harmonizeSheet(); break;
     case 'harmo-off': { try { localStorage.setItem(ED.key + '-harmo-off', b.dataset.v); } catch { } render(); break; }
     case 'point': { const t = state.transactions.find(x => x.id === b.dataset.id); if (!t) break; if (t.importId) { toast('Ligne importée du relevé : déjà pointée'); break; } toggleCheck(t.id); save({ silent: true }); render(); break; }
-    case 'clear-q': ui.q = ''; render(); break;
+    case 'clear-q': ui.q = ''; ui.qMonth = ''; render(); break;
+    case 'q-month': { const ms = ui._qMonths || []; ui.qMonth = ui.qMonth ? addMonths(ui.qMonth, Number(b.dataset.d)) : (ms[0] || ui.month); render(); break; }
+    case 'q-month-all': ui.qMonth = ''; render(); break;
     case 'add': addMenu(); break;
     case 'form': {
       const f = b.dataset.form;
@@ -1844,6 +1867,7 @@ document.addEventListener('change', e => {
   if (el.closest('#sheet')) { const k = el.dataset.change; if (k && sheet.changes?.[k]) sheet.changes[k](el); else sheet.changes?.any?.(el); return; }
   const k = el.dataset.change;
   if (k === 'acc') { ui.acc = el.value; render(); }
+  if (k === 'q-month') { ui.qMonth = el.value; render(); return; }
   if (k === 'import-csv' && el.files[0]) { const f = el.files[0], acc0 = $('#impAcc').value; f.text().then(txt => { let res; const acc = accountForBank(csvBankGuess(txt))?.id || acc0; try { res = analyseCSV(txt, acc); } catch (err) { if (/�/.test(txt)) return new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsText(f, 'windows-1252'); }).then(t2 => { try { importPreview(f.name, acc, analyseCSV(t2, acc), t2); } catch (e2) { alert(e2.message); } }); alert(err.message); return; } if (/�/.test(txt)) { const fr = new FileReader(); fr.onload = () => { try { importPreview(f.name, acc, analyseCSV(fr.result, acc), fr.result); } catch (e2) { alert(e2.message); } }; fr.readAsText(f, 'windows-1252'); return; } importPreview(f.name, acc, res, txt); if (acc !== acc0) toast('Fichier Revolut : compte « ' + accName(acc) + ' » choisi automatiquement'); }); el.value = ''; }
   if (k === 'cash-acc') { ui.cashAcc = el.value; render(); return; }
   if (k === 'import-card' && el.files[0]) { const f = el.files[0], acc = el.dataset.acc; const go = txt => { try { importPreview(f.name, acc, analyseCSV(txt, acc, { card: true }), txt, { card: true }); } catch (err) { alert(err.message); } }; f.text().then(txt => { if (/�/.test(txt)) { const fr = new FileReader(); fr.onload = () => go(fr.result); fr.readAsText(f, 'windows-1252'); } else go(txt); }); el.value = ''; }
