@@ -414,7 +414,7 @@ function searchTotal(list, months, extra) {
   const opts = [...new Set([...months, ...(ui.qMonth ? [ui.qMonth] : [])])].sort().reverse();
   return `<section class="card qtot" aria-label="Total de la recherche"><div class="qtot-h"><span>Total pour « ${esc(ui.q.trim())} »${extra}</span><span>${list.length} opération${list.length > 1 ? 's' : ''}</span></div>`
     + `<div class="qtot-big num">${signedMoney(inc - out)}</div>`
-    + `<div class="qtot-io"><span>Sorti<b class="num">${out ? '−' + money(out) : money(0)}</b></span><span>Rentré<b class="num">${inc ? '+' + money(inc) : money(0)}</b></span></div>`
+    + (out && inc ? `<div class="qtot-io"><span>Sorti<b class="num">${out ? '−' + money(out) : money(0)}</b></span><span>Rentré<b class="num">+${money(inc)}</b></span></div>` : '')
     + `<div class="qtot-m" role="group" aria-label="Choisir le mois"><button data-act="q-month" data-d="-1" aria-label="Mois précédent">${ic('l', 18, 2.4)}</button>`
     + `<select data-change="q-month" aria-label="Mois"><option value="" ${ui.qMonth ? '' : 'selected'}>Tous les mois</option>${opts.map(m => `<option value="${m}" ${m === ui.qMonth ? 'selected' : ''}>${esc(monthLabel(m))}</option>`).join('')}</select>`
     + `<button data-act="q-month" data-d="1" aria-label="Mois suivant">${ic('r', 18, 2.4)}</button><button class="qtot-all" data-act="q-month-all" aria-pressed="${!ui.qMonth}">Tout</button></div></section>`;
