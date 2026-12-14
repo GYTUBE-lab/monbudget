@@ -1,4 +1,4 @@
-/* ---------- Apparence : thème Crème et colibri qui change d'humeur ----------
+/* ---------- Apparence : thèmes Crème et Lagon, colibri qui change d'humeur ----------
    Rien n'est modifié dans les opérations : l'humeur est calculée à partir de ce qui existe déjà. */
 'use strict';
 const MOOD_LOW = 10000;   // 100 € : en dessous, le colibri s'inquiète pour la fin du mois
@@ -34,6 +34,7 @@ function moodBubble() {
 }
 window.lookMounted = () => {
   document.body.classList.toggle('th-creme', state.settings.theme === 'creme');
+  document.body.classList.toggle('th-lagon', state.settings.theme === 'lagon');
   const img = document.querySelector('#app .brand img');
   if (img && ui.tab === 'home' && state.settings.colibri !== false) { const m = moodOf(ui.acc || '').mood; img.className = 'm-' + m; }
   if (ui.tab === 'home' && !document.querySelector('#app .mood')) { const html = moodBubble(); const main = document.querySelector('#app main'); if (html && main) main.insertAdjacentHTML('afterbegin', html); }
@@ -42,18 +43,19 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-mood-close]'); if (b) { try { localStorage.setItem(MOOD_KEY(), JSON.stringify({ date: today(), mood: b.dataset.moodClose })); } catch {} b.closest('.mood')?.remove(); return; }
   const t = e.target.closest('[data-look]'); if (!t) return;
   const [k, v] = t.dataset.look.split(':');
-  if (k === 'theme') state.settings.theme = v === 'creme' ? 'creme' : '';
+  if (k === 'theme') state.settings.theme = (v === 'creme' || v === 'lagon') ? v : '';
   if (k === 'colibri') state.settings.colibri = v === 'on';
   save(); render();
 });
 /* Réglages › Apparence */
 PAGES.look = function () {
-  const th = state.settings.theme === 'creme' ? 'creme' : '', co = state.settings.colibri !== false;
+  const th = (state.settings.theme === 'creme' || state.settings.theme === 'lagon') ? state.settings.theme : '', co = state.settings.colibri !== false;
   const opt = (k, v, on, t, s, sw) => `<button class="row-item look-opt" data-look="${k}:${v}" aria-pressed="${on}"><span class="look-sw" style="background:${sw}"></span><span class="grow"><span class="t" style="display:block">${t}</span><span class="s" style="display:block">${s}</span></span><span class="look-r" aria-hidden="true">${on ? ic('check', 18, 2.6) : ''}</span></button>`;
   return subTop('Apparence') + `<main>
     <div class="sec">Couleurs</div><section class="card list">
       ${opt('theme', 'auto', !th, 'Dégradés', 'Une couleur par écran : lagon, rosé, champagne', 'linear-gradient(140deg,#AFCFCF,#EFB7B3 55%,#DCC891)')}
       ${opt('theme', 'creme', th === 'creme', 'Crème', 'Fond crème uni, vert sapin et touche dorée : calme et très lisible', 'linear-gradient(140deg,#FFF7EA,#F3E4C6)')}
+      ${opt('theme', 'lagon', th === 'lagon', 'Lagon', 'Turquoise et lavande, avec une touche de corail : doux et lisible', 'linear-gradient(140deg,#EEF6F7 0%,#CFE9EC 45%,#B9A9E3 80%,#F4A58C 100%)')}
     </section>
     <div class="sec">Le colibri</div><section class="card list">
       ${opt('colibri', 'on', co, 'Le colibri me parle', 'Sur l’accueil : bonjour, attention ou bravo selon votre mois', '#DDF1E6')}
