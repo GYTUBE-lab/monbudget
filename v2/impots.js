@@ -38,6 +38,7 @@ const GLOSS = {
   pas: ['Prélèvement à la source', 'L’impôt pris chaque mois sur la retraite ou le salaire. En fin de calcul, il est déduit de l’impôt de l’année.'],
   tmi: ['Taux marginal', 'Le taux de la tranche la plus haute atteinte : c’est ce que coûterait 100 € de revenu en plus.'],
   qf: ['Quotient familial', 'Le revenu est divisé par le nombre de parts avant d’appliquer le barème. L’avantage des demi-parts en plus est plafonné.'],
+  vl: ['Versement libératoire', 'Une option demandée à l’Urssaf par une auto-entrepreneuse : l’impôt est payé au fil de l’année, avec les cotisations (1,7 % du chiffre d’affaires pour le ménage). Le chiffre d’affaires se déclare quand même, en case 5TB, mais il n’est pas imposé une deuxième fois. Il compte seulement pour le taux appliqué aux autres revenus. Sans l’option : case 5KP, 50 % d’abattement. Attention : on paie ces 1,7 % même quand on n’est pas imposable.'],
   pfu: ['Taux forfaitaire de 12,8 %', 'Le taux appliqué par défaut aux dividendes et intérêts. Cocher 2OP les fait passer au barème : c’est parfois moins cher.']
 };
 const g = (key, txt) => `<button type="button" class="imp-g" data-imp-g="${key}">${txt}</button>`;
@@ -188,7 +189,7 @@ PAGES.impprofil = function () {
     <div class="sec">Mes revenus</div><section class="card imp-form">
       ${sit('retraite', 'Retraite, pension')}${sit('salaires', 'Salaire (y compris CESU)')}${sit('chomage', 'Chômage')}${sit('rsa', 'RSA, prime d’activité', 'Non imposables : rien à déclarer.')}
       ${sit('micro', 'Auto-entreprise (ménage, prestations…)')}
-      ${d.situations?.micro ? field('revenus.micro.vl', 'J’ai opté pour le versement libératoire de l’impôt (Urssaf)', { type: 'check', hint: 'Si vous ne savez pas, regardez vos déclarations Urssaf : l’impôt y est alors payé chaque mois ou trimestre.' }) : ''}
+      ${d.situations?.micro ? field('revenus.micro.vl', `J’ai opté pour le ${g('vl', 'versement libératoire')} de l’impôt (Urssaf)`, { type: 'check', hint: 'Si vous ne savez pas, regardez vos déclarations Urssaf : l’impôt y est alors payé chaque mois ou trimestre.' }) : ''}
       ${sit('meuble', 'Location meublée de tourisme (bungalow…)')}
       ${d.situations?.meuble ? field('revenus.meuble.classe', `Mon meublé est-il ${g('meubleclasse', 'classé')} ?`, { type: 'select', kind: 'bool', options: [['', 'Je ne sais pas'], ['true', 'Oui, j’ai la décision de classement'], ['false', 'Non']], hint: 'Avec « Je ne sais pas », le calcul montre les deux cas.' }) : ''}
       ${sit('foncier', 'Location vide (non meublée)')}${sit('placements', 'Dividendes, intérêts')}
