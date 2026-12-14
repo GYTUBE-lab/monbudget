@@ -299,7 +299,10 @@ PAGES.impcalc = function () {
   const r = C.calculer(entreeDe(d), an());
   const inconnu = s.meuble && (m.classe == null || m.classe === '');
   const cmp = inconnu ? [true, false].map(c => C.calculer({ ...entreeDe(d), revenus: { ...d.revenus, meuble: { ...m, classe: c } } }, an())) : null;
-  const sansDirect = s.meuble && C.num(m.direct) > 0 ? C.calculer({ ...entreeDe(d), revenus: { ...d.revenus, meuble: { ...m, direct: 0 } } }, an()) : null;
+  /* « Et si… ? » : le résultat sans une source de location (direct, Airbnb, Booking), pour décider de la garder */
+  const sansSource = [['direct', 'Sans la location en direct', 'Le direct rapporte'], ['airbnb', 'Sans Airbnb', 'Airbnb rapporte'], ['booking', 'Sans Booking', 'Booking rapporte']]
+    .filter(([k]) => s.meuble && C.num(m[k]) > 0)
+    .map(([k, titre, phrase]) => ({ k, titre, phrase, r: C.calculer({ ...entreeDe(d), revenus: { ...d.revenus, meuble: { ...m, [k]: 0 } } }, an()) }));
   const e0 = entreeDe(d), plusDons = C.calculer({ ...e0, reductions: { ...e0.reductions, dons7UF: C.num(e0.reductions.dons7UF) + 200 } }, an());
   const lvl = { erreur: 'Erreur', attention: 'À vérifier', conseil: 'Piste', info: 'Info' };
   return top('Estimer mon impôt', 'impots') + `<main class="imp">${banner()}${noteNaissance(d)}
@@ -341,7 +344,7 @@ PAGES.impcalc = function () {
     <section class="card imp-audit">${r.alertes.length ? r.alertes.map(a => `<p class="imp-al ${a.niveau}"><b>${lvl[a.niveau] || 'Info'}</b> ${esc(a.texte)}</p>`).join('') : '<p class="tiny" style="margin:0">Aucune incohérence détectée.</p>'}</section>
     <div class="sec">Et si… ?</div><section class="card imp-whatif">
       ${cmp ? `<div class="imp-cmp"><div><span>Classé (5NG, 50 %)</span><b>${esc(cmp[0].soldeTexte)}</b></div><div><span>Non classé (5NH, 30 %)</span><b>${esc(cmp[1].soldeTexte)}</b></div></div><p class="tiny" style="margin:6px 0 10px">Différence : ${eur(Math.abs(cmp[1].solde - cmp[0].solde))} par an. Vérifiez la décision de classement, puis répondez dans « Mon profil ».</p>` : ''}
-      ${sansDirect ? `<div class="imp-line"><span>Sans la location en direct (simulation seulement)</span><b>${esc(sansDirect.soldeTexte)}</b></div><p class="tiny" style="margin:0 0 8px">Le direct rapporte ${eur(m.direct)} de recettes et ajoute environ ${eur(Math.max(0, r.solde - sansDirect.solde))} d’impôt et de prélèvements.</p>` : ''}
+      ${sansSource.map(x => `<div class="imp-line"><span>${x.titre} (simulation seulement)</span><b>${esc(x.r.soldeTexte)}</b></div><p class="tiny" style="margin:0 0 8px">${x.phrase} ${eur(m[x.k])} de recettes${x.k === 'direct' ? '' : ' brutes'} et ajoute environ ${eur(Math.max(0, r.solde - x.r.solde))} d’impôt et de prélèvements.</p>`).join('')}
       <div class="imp-line"><span>200 € de dons en plus (7UF)</span><b>${eurS(plusDons.solde - r.solde)}</b></div>
       ${r.comparaisonRCM ? `<div class="imp-line"><span>${r.comparaisonRCM.option ? 'Sans' : 'Avec'} l’option 2OP</span><b>${eurS(r.comparaisonRCM.autre - r.comparaisonRCM.actuel)}</b></div>` : ''}
     </section>
