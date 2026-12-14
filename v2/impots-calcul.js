@@ -176,7 +176,9 @@ function calculer(entree, annee) {
   if (nbAges) {
     const unit = rng <= p.agees.seuil1 ? p.agees.montant1 : rng <= p.agees.seuil2 ? p.agees.montant2 : 0;
     abatAges = Math.min(unit * nbAges, rng);
-    if (abatAges) add('abatAges', `− abattement plus de 65 ans ou invalide${nbAges > 1 ? ' (× 2)' : ''}`, -abatAges);
+    const raison = (age, inv, qui) => age >= 65 ? `${qui}65 ans ou plus` : inv ? `${qui}carte d’invalidité` : '';
+    const raisons = [raison(ageD1, yes(f.caseP), P.couple ? 'vous : ' : ''), P.couple ? raison(ageD2, yes(f.caseF), 'conjoint : ') : ''].filter(Boolean).join(' ; ');
+    if (abatAges) add('abatAges', `− abattement personnes âgées ou invalides (${raisons})`, -abatAges);
     const marge = (rng <= p.agees.seuil1 ? p.agees.seuil1 : p.agees.seuil2) - rng;
     if (unit && marge >= 0 && marge < 1000) alertes.push({ niveau: 'conseil', texte: `Le revenu net global est à ${marge} € du seuil de l'abattement personnes âgées : une petite hausse de revenus le réduirait.` });
   }

@@ -56,4 +56,10 @@ const cs = I.cases({ charges: { per6NS: 1000 }, reductions: { syndic7AC: 100, ga
 eq('cases nouvelles', ['6NS', '7AC', '7GA', '7EF'].every(k => cs.includes(k)), true);
 eq('frais réels : pas de crédit syndical', I.calculer({ foyer: { situation: 'celibataire', naissance: 1980 }, revenus: { salaires1AJ: 30000, fraisReels1AK: 4000 }, reductions: { syndic7AC: 200 } }, 2025).lignes.some(l => l.cle === 'syndic0'), false);
 
+/* 9. Raison de l'abattement personnes âgées ou invalides */
+const lib = e => I.calculer(e, 2025).lignes.find(l => l.cle === 'abatAges')?.libelle || '';
+eq('raison âge', /65 ans ou plus/.test(lib({ foyer: { situation: 'celibataire', naissance: 1952 }, revenus: { pensions1AS: 15000 } })), true);
+eq('raison invalidité', /carte d’invalidité/.test(lib({ foyer: { situation: 'celibataire', naissance: 1980, caseP: true }, revenus: { salaires1AJ: 15000 } })), true);
+eq('raison conjoint', /conjoint : 65 ans ou plus/.test(lib({ foyer: { situation: 'marie', naissance: 1980, naissanceConjoint: 1950 }, revenus: { pensions1AS: 15000 } })), true);
+
 console.log(`\n${ok} vérifications réussies, ${ko} en échec.`); process.exit(ko ? 1 : 0);
