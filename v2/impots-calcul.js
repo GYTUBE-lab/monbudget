@@ -132,7 +132,9 @@ function calculer(entree, annee) {
     const caseM = m.classe === true ? '5NG' : '5NH';
     const abat = Math.max(recettes * regime.abattement, Math.min(p.meuble.minimum, recettes));
     meubleNet = recettes - abat;
-    add('meuble', `Meublé de tourisme ${m.classe === true ? 'classé' : 'non classé'} (${caseM})`, recettes);
+    const horsPlafond = recettes > regime.plafond;
+    add('meuble', `Meublé de tourisme ${m.classe === true ? 'classé' : 'non classé'} (${caseM})`, recettes,
+      horsPlafond ? { alerte: true, note: `Au-delà de ${regime.plafond.toLocaleString('fr-FR')} € : le régime simple ne s'applique plus (régime réel obligatoire). Calcul indicatif seulement.` } : {});
     add('abatMeuble', `− abattement de ${Math.round(regime.abattement * 100)} %`, -abat);
     if (recettes > regime.plafond) alertes.push({ niveau: 'erreur', texte: `Recettes du meublé (${recettes} €) au-delà de ${regime.plafond} € : le régime simple (micro-BIC) ne s'applique plus. Le calcul n'est pas fiable : demandez conseil.` });
     if (recettes > p.lmp && recettes > salNet + totPens + microNet) alertes.push({ niveau: 'attention', texte: `Recettes de location au-delà de ${p.lmp} € et supérieures aux autres revenus d'activité : vous pourriez être loueur professionnel (LMP), avec d'autres règles. Demandez conseil.` });

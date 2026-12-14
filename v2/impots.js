@@ -343,7 +343,7 @@ PAGES.impcalc = function () {
       ${field('pas.retenue8HV', 'Retenue sur la retraite ou le salaire (8HV)', { hint: 'Elle figure sur l’attestation de la caisse ou de l’employeur.' })}${field('pas.acomptes8HW', 'Acomptes payés (8HW)')}${field('pas.avance8EA', 'Avance reçue en janvier (8EA)')}
     </section>
     <div class="sec">Le calcul, étape par étape</div>
-    <section class="card imp-lines">${r.lignes.map(l => `<div class="imp-line ${l.total ? 'tot' : ''} ${l.montant < 0 ? 'imp-minus' : ''}"><span>${esc(l.libelle)}${l.note ? `<span class="tiny" style="display:block">${esc(l.note)}</span>` : ''}</span><b>${l.cle === 'parts' ? String(l.montant).replace('.', ',') : eurS(l.montant)}</b></div>`).join('')}</section>
+    <section class="card imp-lines">${r.lignes.map(l => `<div class="imp-line ${l.total ? 'tot' : ''} ${l.montant < 0 ? 'imp-minus' : ''}"><span>${esc(l.libelle)}${l.note ? `<span class="tiny${l.alerte ? ' imp-alerte' : ''}" style="display:block">${esc(l.note)}</span>` : ''}</span><b>${l.cle === 'parts' ? String(l.montant).replace('.', ',') : eurS(l.montant)}</b></div>`).join('')}</section>
     <div class="sec">Vérification et audit</div>
     <section class="card imp-audit">${r.alertes.length ? r.alertes.map(a => `<p class="imp-al ${a.niveau}"><b>${lvl[a.niveau] || 'Info'}</b> ${esc(a.texte)}</p>`).join('') : '<p class="tiny" style="margin:0">Aucune incohérence détectée.</p>'}</section>
     <div class="sec">Et si… ?</div><section class="card imp-whatif">
@@ -453,7 +453,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-imp-remclo
 
 /* ---------- Styles du module (préfixe imp-) ---------- */
 const css = `
-.imp .imp-year{margin:0 0 10px}.imp-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;font-size:13.5px}.imp-note.warn{background:var(--warn-l);color:var(--warn)}.imp-deps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}.imp-deps li{display:flex;gap:8px;align-items:flex-start;font-weight:600;font-size:15px}.imp-deps svg{flex:none;margin-top:2px;color:var(--teal)}.imp-dep{padding:4px 0}.imp-req{color:var(--warn);font-weight:700;font-size:12px;margin-left:6px}.imp-note .link{display:inline;padding:0;font-size:13.5px}
+.imp .imp-year{margin:0 0 10px}.imp-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;font-size:13.5px}.imp-note.warn{background:var(--warn-l);color:var(--warn)}.imp-deps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}.imp-deps li{display:flex;gap:8px;align-items:flex-start;font-weight:600;font-size:15px}.imp-deps svg{flex:none;margin-top:2px;color:var(--teal)}.imp-dep{padding:4px 0}.imp-line .imp-alerte{color:var(--danger);font-weight:700;margin-top:2px}.imp-req{color:var(--warn);font-weight:700;font-size:12px;margin-left:6px}.imp-note .link{display:inline;padding:0;font-size:13.5px}
 .imp-bar{height:8px;border-radius:99px;background:var(--teal-l);overflow:hidden;margin:8px 0 4px}.imp-bar i{display:block;height:100%;background:var(--teal);border-radius:99px}
 .imp-steps{display:flex;flex-direction:column;gap:8px;margin:12px 0}
 .imp-step{display:flex;align-items:center;gap:12px;min-height:76px;border:2px solid var(--line);border-radius:18px;background:#fff;padding:10px 12px;text-align:left;font:inherit;color:var(--ink);cursor:pointer}
