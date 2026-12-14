@@ -43,4 +43,17 @@ eq('chômage −10 %', b1.lignes.find(l => l.cle === 'salaires').montant, 5400);
 eq('RSA non imposable', b1.alertes.some(a => /RSA/.test(a.texte)), true); eq('case 5KP', I.cases({ revenus: { micro: { ca: 5000 } } }).some(c => c.case === '5KP'), true); eq('case 5TB', I.cases({ revenus: { micro: { ca: 5000, vl: true } } }).some(c => c.case === '5TB'), true);
 const cesu = I.calculer({ foyer: { situation: 'celibataire', naissance: 1975 }, revenus: { salPart1AA: 8000 } }, 2025); eq('CESU −10 %', cesu.lignes.find(l => l.cle === 'salaires').montant, 7200);
 
+/* 8. Nouvelles dépenses : cotisations syndicales, garde d'enfant, scolarité, épargne retraite */
+const sy = I.calculer({ ...maquette, reductions: { syndic7AC: 300 } }, 2025); show('Retraite 25 330 € + 300 € de cotisations syndicales', sy);
+eq('syndicat limité à 1 %', sy.lignes.find(l => l.cle === 'syndic0').montant, -167);
+const fam = I.calculer({ foyer: { situation: 'marie', naissance: 1988, naissanceConjoint: 1987, enfants: 3 }, revenus: { salaires1AJ: 42000, salaires1BJ: 38000 }, reductions: { garde7GA: 9000, gardeNb: 2, scolCollege7EA: 1, scolLycee7EC: 0 } }, 2025);
+show('Couple, 3 enfants : garde 9 000 € pour 2 enfants, 1 au collège', fam);
+eq('garde plafonnée 2 × 3 500', fam.lignes.find(l => l.cle === 'garde').montant, -3500); eq('scolarité collège', fam.lignes.find(l => l.cle === 'scolarite').montant, -61);
+const per = I.calculer({ ...maquette, charges: { per6NS: 6000 } }, 2025), per2 = I.calculer({ ...maquette, charges: { per6NS: 6000, plafondPer1: 10000 } }, 2025);
+eq('PER au plancher', per.lignes.find(l => l.cle === 'per').montant, -4637); eq('PER plafond de l’avis', per2.lignes.find(l => l.cle === 'per').montant, -6000);
+eq('PER alerte', per.alertes.some(x => /Épargne retraite/.test(x.texte)), true);
+const cs = I.cases({ charges: { per6NS: 1000 }, reductions: { syndic7AC: 100, garde7GA: 500, scolSup7EF: 1 } }).map(c => c.case).join(' ');
+eq('cases nouvelles', ['6NS', '7AC', '7GA', '7EF'].every(k => cs.includes(k)), true);
+eq('frais réels : pas de crédit syndical', I.calculer({ foyer: { situation: 'celibataire', naissance: 1980 }, revenus: { salaires1AJ: 30000, fraisReels1AK: 4000 }, reductions: { syndic7AC: 200 } }, 2025).lignes.some(l => l.cle === 'syndic0'), false);
+
 console.log(`\n${ok} vérifications réussies, ${ko} en échec.`); process.exit(ko ? 1 : 0);

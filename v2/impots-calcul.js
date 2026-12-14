@@ -28,6 +28,10 @@ const PARAMS = Object.freeze({
     dons: Object.freeze({ taux75: 0.75, plafond75Avant: 1000, plafond75Total: 2000, taux66: 0.66, limite66: 0.20 }),
     aideDomicile: Object.freeze({ taux: 0.50, base: 12000, premiereAnnee: 15000, parPersonne: 1500, max: 15000, maxPremiere: 18000, invalide: 20000 }),
     ehpad: Object.freeze({ taux: 0.25, plafond: 10000 }),
+    syndicat: Object.freeze({ taux: 0.66, limite: 0.01 }),                 // 66 %, cotisations retenues dans la limite de 1 % des salaires et pensions
+    garde: Object.freeze({ taux: 0.50, plafond: 3500 }),                   // enfant de moins de 6 ans au 1er janvier, par enfant
+    scolarite: Object.freeze({ college: 61, lycee: 153, superieur: 183 }), // par enfant
+    per: Object.freeze({ plancher: 4637 }),                                // plafond minimum des versements 2025 (10 % du PASS 2024)
     recouvrement: Object.freeze({ seuil: 61, seuilApresCredit: 12 })
   })
 });
@@ -157,7 +161,14 @@ function calculer(entree, annee) {
   const csg = euro(c.csg6DE), palim = euro(c.pensionAlim6GU);
   if (csg) add('csg', '− CSG déductible (6DE)', -csg);
   if (palim) add('palim', '− pensions alimentaires versées (6GU)', -palim);
-  const rng = Math.max(0, rbg - csg - palim);
+  const perD = [[euro(c.per6NS), euro(c.plafondPer1)], [P.couple ? euro(c.per6NT) : 0, euro(c.plafondPer2)]].map(([v, pl], i) => {
+    const plaf = pl || p.per.plancher, ded = Math.min(v, plaf);
+    if (v > plaf) alertes.push({ niveau: 'info', texte: `Épargne retraite${P.couple ? (i ? ' (conjoint)' : ' (déclarant 1)') : ''} : ${Math.round(v - plaf)} € au-delà du plafond de ${plaf} € ne se déduisent pas. Le plafond exact figure sur l’avis d’impôt.` });
+    return ded;
+  });
+  const per = perD[0] + perD[1];
+  if (per) add('per', '− versements épargne retraite (6NS' + (perD[1] ? ', 6NT' : '') + ')', -per);
+  const rng = Math.max(0, rbg - csg - palim - per);
 
   /* 6. Abattement personnes âgées ou invalides */
   const nbAges = [ageD1 >= 65 || yes(f.caseP), P.couple && (ageD2 >= 65 || yes(f.caseF))].filter(Boolean).length;
@@ -222,6 +233,10 @@ function calculer(entree, annee) {
   if (base66brut > limite66) alertes.push({ niveau: 'info', texte: `Dons au-delà de 20 % du revenu imposable : ${Math.round(base66brut - limite66)} € reportables sur les 5 années suivantes.` });
   const eh = [pos(d.ehpad7CD), pos(d.ehpad7CE)].map(v => Math.min(v, p.ehpad.plafond) * p.ehpad.taux).reduce((a, b) => a + b, 0);
   if (eh) red.push(['ehpad', 'hébergement en établissement (25 %)', eh]);
+  const nbCol = pos(Math.floor(num(d.scolCollege7EA))), nbLyc = pos(Math.floor(num(d.scolLycee7EC))), nbSup = pos(Math.floor(num(d.scolSup7EF)));
+  const scol = nbCol * p.scolarite.college + nbLyc * p.scolarite.lycee + nbSup * p.scolarite.superieur;
+  if (scol) red.push(['scolarite', `enfants au collège, au lycée ou dans le supérieur (${nbCol + nbLyc + nbSup} enfant${nbCol + nbLyc + nbSup > 1 ? 's' : ''})`, scol]);
+  if (nbCol + nbLyc + nbSup > Math.max(0, Math.floor(num(f.enfants)))) alertes.push({ niveau: 'attention', texte: 'Plus d’enfants scolarisés que d’enfants à charge : vérifiez le nombre d’enfants dans le profil.' });
   red.forEach(x => { x[2] = arr(x[2]); });
   const totalRed = red.reduce((a, x) => a + x[2], 0);
   const redUtilisee = Math.min(totalRed, impot);
@@ -243,6 +258,21 @@ function calculer(entree, annee) {
     add('aideDom', `− aide à domicile (crédit : 50 % de ${Math.round(baseAide)} €)`, -credit, { note: `plafond ${plafondAide} €` });
     if (aide - aides > plafondAide) alertes.push({ niveau: 'info', texte: `Aide à domicile au-delà du plafond de ${plafondAide} € : ${Math.round(aide - aides - plafondAide)} € ne comptent pas.` });
   }
+  const gTot = pos(d.garde7GA), gNb = Math.max(1, Math.floor(num(d.gardeNb)) || 1);
+  if (gTot) {
+    const base = Math.min(gTot, p.garde.plafond * gNb), cg = arr(base * p.garde.taux);
+    credit += cg; add('garde', `− garde d’enfant de moins de 6 ans (crédit : 50 % de ${Math.round(base)} €)`, -cg, { note: `plafond ${p.garde.plafond} € par enfant` });
+    if (gTot > base) alertes.push({ niveau: 'info', texte: `Frais de garde au-delà de ${p.garde.plafond} € par enfant : ${Math.round(gTot - base)} € ne comptent pas.` });
+  }
+  const revSal = i => i ? euro(r.salaires1BJ) + euro(r.pensions1BS) + euro(r.chomage1BP) + euro(r.salPart1BA) : euro(r.salaires1AJ) + euro(r.pensions1AS) + euro(r.chomage1AP) + euro(r.salPart1AA);
+  [pos(d.syndic7AC), P.couple ? pos(d.syndic7AE) : 0].forEach((v, i) => {
+    if (!v) return;
+    if (euro(i ? r.fraisReels1BK : r.fraisReels1AK)) { alertes.push({ niveau: 'attention', texte: 'Avec les frais réels, les cotisations syndicales se mettent dans les frais réels : pas de crédit d’impôt en plus.' }); return; }
+    const lim = arr(revSal(i) * p.syndicat.limite), base = Math.min(v, lim), cs = arr(base * p.syndicat.taux);
+    if (!cs) return;
+    credit += cs; add('syndic' + i, `− cotisations syndicales${P.couple ? (i ? ' (conjoint)' : ' (déclarant 1)') : ''} (crédit : 66 % de ${Math.round(base)} €)`, -cs, { note: `limite : 1 % des salaires et pensions, soit ${lim} €` });
+    if (v > lim) alertes.push({ niveau: 'info', texte: `Cotisations syndicales au-delà de 1 % des salaires et pensions : ${Math.round(v - lim)} € ne comptent pas.` });
+  });
   const impotNet = arr(impot - credit);
   add('impotNet', impotNet >= 0 ? 'Impôt sur le revenu net' : 'Crédit d’impôt à recevoir', impotNet, { total: true });
 
@@ -310,6 +340,10 @@ function cases(entree) {
   put('2042', '2DC', 'Dividendes', r.dividendes2DC); put('2042', '2TR', 'Intérêts', r.interets2TR); put('2042', '2CK', 'Prélèvement de 12,8 % déjà versé', r.pfuDeja2CK); put('2042', '2OP', 'Option pour le barème', yes(r.option2OP));
   put('2042', '4BE', 'Location vide (micro-foncier)', r.foncier4BE);
   put('2042', '6DE', 'CSG déductible', c.csg6DE); put('2042', '6GU', 'Pensions alimentaires versées', c.pensionAlim6GU);
+  put('2042', '6NS', 'Épargne retraite (PER), déclarant 1', c.per6NS); put('2042', '6NT', 'Épargne retraite (PER), déclarant 2', c.per6NT);
+  put('2042', '7EA', 'Enfants au collège (nombre)', d.scolCollege7EA); put('2042', '7EC', 'Enfants au lycée (nombre)', d.scolLycee7EC); put('2042', '7EF', 'Enfants dans le supérieur (nombre)', d.scolSup7EF);
+  put('2042 RICI', '7GA', 'Frais de garde des enfants de moins de 6 ans', d.garde7GA);
+  put('2042 RICI', '7AC', 'Cotisations syndicales, déclarant 1', d.syndic7AC); put('2042 RICI', '7AE', 'Cotisations syndicales, déclarant 2', d.syndic7AE);
   put('2042', '7UD', 'Dons aux personnes en difficulté (1.1 au 13.10)', d.dons7UD); put('2042', '7UQ', 'Dons aux personnes en difficulté (14.10 au 31.12)', d.dons7UQ); put('2042', '7UF', 'Autres dons', d.dons7UF);
   put('2042', '7DB', 'Dépenses d’aide à domicile', d.aideDom7DB); put('2042', '7DR', 'Aides reçues pour l’aide à domicile', d.aideDom7DR); put('2042', '7DQ', 'Première année d’emploi à domicile', yes(d.premiereAnnee7DQ)); put('2042', '7DG', 'Carte d’invalidité (aide à domicile)', yes(d.invalide7DG));
   put('2042 RICI', '7CD', 'Hébergement en établissement, 1re personne', d.ehpad7CD); put('2042 RICI', '7CE', 'Hébergement en établissement, 2e personne', d.ehpad7CE);

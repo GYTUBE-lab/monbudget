@@ -144,6 +144,10 @@ function docsList(d) {
   if (s.placements) add('ifu', 'Dividendes, intérêts : IFU', 'La banque', 'Début d’année ou espace client');
   if (s.meuble) { add('airbnb', 'Récapitulatif annuel Airbnb (brut)', 'Airbnb', 'Compte hôte, en janvier'); add('booking', 'Récapitulatif annuel Booking (brut)', 'Booking', 'Extranet, rubrique finances'); if (d.revenus?.meuble?.classe !== false) add('classement', 'Décision de classement du meublé', 'Organisme qui a classé le logement', 'À conserver, valable 5 ans'); }
   if (s.ehpad) add('ehpad', 'Attestation annuelle des frais d’hébergement', 'L’établissement', 'Administration de l’établissement');
+  if (s.syndicat) add('syndicat', 'Cotisations syndicales : attestation annuelle', 'Le syndicat', 'Envoyée en début d’année, ou à demander à la section');
+  if (s.garde) add('garde', 'Frais de garde : attestation annuelle', 'Crèche, assistante maternelle ou centre de loisirs', 'À demander à la structure ; montant des aides sur caf.fr');
+  if (s.per) add('per', 'Épargne retraite : attestation des versements', 'La banque ou l’assureur du PER', 'Espace client, rubrique documents fiscaux');
+  if (s.pensionAlim) add('pension', 'Pension alimentaire : preuves des versements', 'Ma banque', 'Relevés de compte, jugement s’il y en a un');
   if (s.combattant) add('combattant', 'Carte du combattant', 'ONaCVG', 'Service départemental');
   if (s.invalidite) add('cmi', 'Carte mobilité inclusion « invalidité »', 'MDPH', 'Dossier de demande');
   add('avis', 'Avis d’impôt et déclaration (PDF)', 'Finances publiques', 'Espace en ligne › Documents, une fois par an');
@@ -210,7 +214,8 @@ PAGES.impprofil = function () {
       ${catsRevenus().map(c => `<label class="f">${esc(c.name)}<select data-imp-nat="${esc(c.name)}">${NATURES.map(([k, t]) => `<option value="${k}" ${natures()[c.name] === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`).join('') || '<p class="tiny">Aucune catégorie de revenus.</p>'}
     </section>`}
     <div class="sec">Mes dépenses qui réduisent l’impôt</div><section class="card imp-form">
-      ${sit('aideDom', 'Aide à domicile (ménage, jardinage…)')}${sit('dons', 'Dons aux associations')}${sit('ehpad', 'Hébergement en établissement (EHPAD)', 'Pour vous ou un membre du foyer. Aider un parent qui ne vit pas chez vous relève de la pension alimentaire (6GU).')}
+      ${(() => { const ch = DEP_LISTE.filter(([k]) => d.situations?.[k]); return ch.length ? `<ul class="imp-deps">${ch.map(([, t]) => `<li>${svg('check', 16)}<span>${t}</span></li>`).join('')}</ul>` : '<p class="tiny" style="margin:0">Aucune dépense choisie pour l’instant.</p>'; })()}
+      <button type="button" class="btn ghost full" data-imp-act="depenses">${DEP_LISTE.some(([k]) => d.situations?.[k]) ? 'Modifier mes dépenses' : 'Choisir mes dépenses'}</button>
     </section>
     <div class="sec">Situation · ${g('demipart', 'demi-part')}</div><section class="card imp-form">
       ${montrerCombattant(d, couple) ? (couple ? field('foyer.caseS', 'Carte du combattant, l’un de nous a plus de 74 ans (case S)', { type: 'check' }) : field('foyer.caseW', 'Carte du combattant, plus de 74 ans (case W)', { type: 'check' })) : ''}
@@ -248,7 +253,44 @@ function fromOperations() {
 }
 
 /* ---------- Page : Estimer mon impôt ---------- */
-const entreeDe = d => ({ foyer: d.foyer, revenus: d.revenus, charges: d.charges, reductions: d.reductions, pas: d.pas });
+/* Dépenses qui réduisent l'impôt : choisies dans une fenêtre. Un montant ne compte que si sa dépense est choisie
+   (les montants d'une dépense décochée restent enregistrés, ils ne sont simplement plus comptés). */
+const DEPENSES = [
+  ['À la maison', [
+    ['aideDom', 'Je paie une aide à domicile', 'Ménage, jardinage, aide aux personnes, garde d’enfant chez moi. Crédit d’impôt de 50 %.', ['reductions', 'aideDom7DB', 'aideDom7DR', 'premiereAnnee7DQ', 'invalide7DG']],
+    ['ehpad', 'Hébergement en établissement (EHPAD)', 'Pour vous ou un membre du foyer : réduction de 25 %. Aider un parent qui ne vit pas chez vous relève de la pension alimentaire.', ['reductions', 'ehpad7CD', 'ehpad7CE']]]],
+  ['Dons et cotisations', [
+    ['dons', 'Dons aux associations', 'Réduction de 66 %, ou 75 % pour l’aide aux personnes en difficulté.', ['reductions', 'dons7UD', 'dons7UQ', 'dons7UF']],
+    ['syndicat', 'Cotisations syndicales', 'Salariés et retraités. Crédit de 66 %, remboursé même sans impôt à payer.', ['reductions', 'syndic7AC', 'syndic7AE']]]],
+  ['Enfants', [
+    ['garde', 'Garde d’un enfant de moins de 6 ans hors de chez moi', 'Crèche, assistante maternelle, centre de loisirs. Crédit de 50 %, jusqu’à 3 500 € par enfant.', ['reductions', 'garde7GA', 'gardeNb'], 'enfants'],
+    ['scolarite', 'Enfants au collège, au lycée ou dans le supérieur', '61 €, 153 € ou 183 € par enfant. Aucun justificatif à fournir.', ['reductions', 'scolCollege7EA', 'scolLycee7EC', 'scolSup7EF'], 'enfants']]],
+  ['Autres', [
+    ['pensionAlim', 'Pension alimentaire versée', 'À un enfant majeur, à un parent dans le besoin, ou après un divorce. Elle se retire du revenu.', ['charges', 'pensionAlim6GU']],
+    ['per', 'Versements sur un plan d’épargne retraite (PER)', 'Ils se retirent du revenu, dans la limite du plafond indiqué sur l’avis d’impôt.', ['charges', 'per6NS', 'per6NT', 'plafondPer1', 'plafondPer2']]]]
+];
+const DEP_LISTE = DEPENSES.flatMap(([, l]) => l);
+const entreeDe = d => {
+  const s = d.situations || {}, red = { ...(d.reductions || {}) }, ch = { ...(d.charges || {}) };
+  DEP_LISTE.forEach(([k, , , [bloc, ...champs]]) => { if (!s[k]) champs.forEach(c => { delete (bloc === 'charges' ? ch : red)[c]; }); });
+  return { foyer: d.foyer, revenus: d.revenus, charges: ch, reductions: red, pas: d.pas };
+};
+function depensesSheet() {
+  const d = cur(), s = d.situations || {}, enfants = C.num(d.foyer?.enfants) > 0;
+  const body = DEPENSES.map(([titre, l]) => {
+    const vis = l.filter(([k, , , , cond]) => cond !== 'enfants' || enfants || s[k]);
+    return vis.length ? `<div class="sec" style="margin:4px 0 -4px">${titre}</div>${vis.map(([k, t, x]) => `<label class="imp-chk imp-dep"><input type="checkbox" name="dep-${k}" ${s[k] ? 'checked' : ''}><span>${t}<span class="tiny" style="display:block;font-weight:500">${x}</span></span></label>`).join('')}` : '';
+  }).join('') + (enfants ? '' : '<p class="tiny" style="margin:0">La garde d’enfant et la scolarité s’affichent si vous indiquez des enfants à charge dans le profil.</p>');
+  const foot = `<button type="button" class="btn ghost" style="flex:1" data-act="close">Annuler</button><button type="button" class="btn" style="flex:1" data-act="imp-dep-ok">Valider</button>`;
+  openSheet('Mes dépenses qui réduisent l’impôt', `<p class="small" style="margin:0">Cochez ce que vous avez payé dans l’année. Les montants se remplissent ensuite dans « Estimer mon impôt ».</p>${body}`, foot, {
+    'imp-dep-ok': () => {
+      const f = sf(), cible = cur(); cible.situations ||= {};
+      DEP_LISTE.forEach(([k]) => { const el = f.elements['dep-' + k]; if (el) cible.situations[k] = el.checked; });
+      persist(); closeSheet(); render();
+      toast(ui.impDemo || ui.impSim ? 'Choix appliqués à l’essai, rien n’est enregistré.' : 'Dépenses enregistrées.');
+    }
+  });
+}
 function resultCard(r, titre) {
   return `<section class="imp-res"><span>${titre}</span><b>${esc(r.soldeTexte)}</b><span>Impôt sur le revenu ${eurS(r.impotNet)}${r.ps ? ` · ${g('ps', 'prélèvements sociaux')} ${eur(r.ps)}` : ''} · ${g('tmi', 'taux marginal')} ${Math.round(r.tmi * 100)} %</span></section>`;
 }
@@ -258,7 +300,7 @@ PAGES.impcalc = function () {
   const inconnu = s.meuble && (m.classe == null || m.classe === '');
   const cmp = inconnu ? [true, false].map(c => C.calculer({ ...entreeDe(d), revenus: { ...d.revenus, meuble: { ...m, classe: c } } }, an())) : null;
   const sansDirect = s.meuble && C.num(m.direct) > 0 ? C.calculer({ ...entreeDe(d), revenus: { ...d.revenus, meuble: { ...m, direct: 0 } } }, an()) : null;
-  const plusDons = C.calculer({ ...entreeDe(d), reductions: { ...d.reductions, dons7UF: C.num(d.reductions?.dons7UF) + 200 } }, an());
+  const e0 = entreeDe(d), plusDons = C.calculer({ ...e0, reductions: { ...e0.reductions, dons7UF: C.num(e0.reductions.dons7UF) + 200 } }, an());
   const lvl = { erreur: 'Erreur', attention: 'À vérifier', conseil: 'Piste', info: 'Info' };
   return top('Estimer mon impôt', 'impots') + `<main class="imp">${banner()}${noteNaissance(d)}
     ${resultCard(r, `Revenus ${an()}${r.provisoire ? ' · règles 2025 provisoires' : ''} · ${String(r.parts).replace('.', ',')} part${r.parts > 1 ? 's' : ''}`)}
@@ -280,10 +322,15 @@ PAGES.impcalc = function () {
       <p class="tiny" style="margin:0">On déclare le brut (ménage compris), pas le ${g('net', 'net versé')}. Case ${g('5ng', m.classe === true ? '5NG' : m.classe === false ? '5NH' : '5NG ou 5NH')}, ${g('microbic', 'régime micro-BIC')}.</p>
       ${r.plafondMeuble ? `<div class="imp-bar"><i style="width:${Math.min(100, Math.round(r.recettesMeuble / r.plafondMeuble * 100))}%"></i></div><p class="tiny" style="margin:0">${eur(r.recettesMeuble)} sur ${eur(r.plafondMeuble)} (plafond du régime simple)</p>` : ''}
     </section>` : ''}
-    ${s.aideDom || s.dons || s.ehpad ? `<div class="sec">Dépenses qui réduisent l’impôt</div><section class="card imp-form">
+    ${DEP_LISTE.some(([k]) => s[k]) ? `<div class="sec">Dépenses qui réduisent l’impôt</div><section class="card imp-form">
       ${s.aideDom ? field('reductions.aideDom7DB', `Aide à domicile payée (7DB) · ${g('credit', 'crédit d’impôt')}`) + field('reductions.aideDom7DR', 'Aides reçues pour l’aide à domicile (7DR)') + field('reductions.premiereAnnee7DQ', 'Première année d’emploi à domicile (7DQ)', { type: 'check' }) : ''}
       ${s.dons ? field('reductions.dons7UD', 'Dons aux personnes en difficulté, 1er janv. au 13 oct. (7UD)') + field('reductions.dons7UQ', 'Dons aux personnes en difficulté, à partir du 14 oct. (7UQ)') + field('reductions.dons7UF', `Autres dons (7UF) · ${g('reduction', 'réduction d’impôt')}`) : ''}
       ${s.ehpad ? field('reductions.ehpad7CD', 'Frais d’hébergement en établissement (7CD)') : ''}
+      ${s.syndicat ? field('reductions.syndic7AC', `Cotisations syndicales${couple ? ', déclarant 1' : ''} (7AC) · ${g('credit', 'crédit d’impôt')}`, { hint: 'Le total de l’année, sur l’attestation du syndicat.' }) + (couple ? field('reductions.syndic7AE', 'Cotisations syndicales, conjoint (7AE)') : '') : ''}
+      ${s.garde ? field('reductions.garde7GA', 'Frais de garde hors de chez moi (7GA)', { hint: 'Après déduction des aides de la CAF (complément de libre choix du mode de garde).' }) + field('reductions.gardeNb', 'Nombre d’enfants gardés', { ph: '1' }) : ''}
+      ${s.scolarite ? field('reductions.scolCollege7EA', 'Enfants au collège (7EA)', { ph: '0' }) + field('reductions.scolLycee7EC', 'Enfants au lycée (7EC)', { ph: '0' }) + field('reductions.scolSup7EF', 'Enfants dans le supérieur (7EF)', { ph: '0' }) : ''}
+      ${s.pensionAlim ? field('charges.pensionAlim6GU', 'Pension alimentaire versée (6GU)', { hint: 'Montant versé dans l’année. Pour un enfant majeur, il existe un plafond par enfant.' }) : ''}
+      ${s.per ? field('charges.per6NS', `Versements sur un PER${couple ? ', déclarant 1' : ''} (6NS)`) + field('charges.plafondPer1', 'Plafond indiqué sur l’avis d’impôt', { ph: '4637', hint: 'Rubrique « Plafond épargne retraite » de l’avis. Sans avis : 4 637 € pour les versements de 2025.' }) + (couple ? field('charges.per6NT', 'Versements sur un PER, conjoint (6NT)') + field('charges.plafondPer2', 'Plafond du conjoint (avis d’impôt)', { ph: '4637' }) : '') : ''}
     </section>` : ''}
     <div class="sec">${g('pas', 'Prélèvement à la source')} déjà payé</div><section class="card imp-form">
       ${field('pas.retenue8HV', 'Retenue sur la retraite ou le salaire (8HV)', { hint: 'Elle figure sur l’attestation de la caisse ou de l’employeur.' })}${field('pas.acomptes8HW', 'Acomptes payés (8HW)')}${field('pas.avance8EA', 'Avance reçue en janvier (8EA)')}
@@ -362,6 +409,7 @@ document.addEventListener('click', e => {
     save(); toast(n ? `${n} montant(s) repris de vos opérations ${an()}. Vérifiez-les.` + (t.airbnb || t.booking ? ' Airbnb et Booking : saisissez le brut du récapitulatif.' : '') : `Aucune opération ${an()} reconnue.`, 5000);
   }
   else if (act === 'export') { download(`${ED.key}-impots-${today()}.json`, JSON.stringify({ monBudgetImpots: 1, exporteLe: today(), impots: store() }, null, 1), 'application/json'); return; }
+  else if (act === 'depenses') { depensesSheet(); return; }
   else if (act === 'print') { const d = cur(), r = C.calculer(entreeDe(d), an()); const pa = $('#printArea'); pa.innerHTML = `<div class="pr-head"><h1>Mes impôts · revenus ${an()}</h1></div><p class="pr-sub">Estimation : ${esc(r.soldeTexte)}. Une aide, pas un conseil fiscal : seul l’avis d’impôt fait foi.</p>${recapHTML(d, r, true)}`; setTimeout(() => window.print(), 250); return; }
   render();
 });
@@ -398,7 +446,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-imp-remclo
 
 /* ---------- Styles du module (préfixe imp-) ---------- */
 const css = `
-.imp .imp-year{margin:0 0 10px}.imp-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;font-size:13.5px}.imp-note.warn{background:var(--warn-l);color:var(--warn)}.imp-req{color:var(--warn);font-weight:700;font-size:12px;margin-left:6px}.imp-note .link{display:inline;padding:0;font-size:13.5px}
+.imp .imp-year{margin:0 0 10px}.imp-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;font-size:13.5px}.imp-note.warn{background:var(--warn-l);color:var(--warn)}.imp-deps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}.imp-deps li{display:flex;gap:8px;align-items:flex-start;font-weight:600;font-size:15px}.imp-deps svg{flex:none;margin-top:2px;color:var(--teal)}.imp-dep{padding:4px 0}.imp-req{color:var(--warn);font-weight:700;font-size:12px;margin-left:6px}.imp-note .link{display:inline;padding:0;font-size:13.5px}
 .imp-bar{height:8px;border-radius:99px;background:var(--teal-l);overflow:hidden;margin:8px 0 4px}.imp-bar i{display:block;height:100%;background:var(--teal);border-radius:99px}
 .imp-steps{display:flex;flex-direction:column;gap:8px;margin:12px 0}
 .imp-step{display:flex;align-items:center;gap:12px;min-height:76px;border:2px solid var(--line);border-radius:18px;background:#fff;padding:10px 12px;text-align:left;font:inherit;color:var(--ink);cursor:pointer}
