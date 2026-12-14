@@ -29,6 +29,8 @@ const GLOSS = {
   decote: ['Décote', 'Une réduction automatique pour les petits impôts. Rien à remplir.'],
   demipart: ['Demi-part', 'Une part en plus dans le calcul, qui baisse l’impôt. Exemple : carte du combattant après 74 ans.'],
   meubleclasse: ['Meublé classé', 'Un meublé noté de 1 à 5 étoiles après la visite d’un organisme accrédité ou agréé. La décision est valable 5 ans et donne 50 % d’abattement au lieu de 30 %, avec un plafond de 77 700 € au lieu de 15 000 €. La démarche est expliquée dans « Faire classer mon meublé ».'],
+  sie: ['SIE (service des impôts des entreprises)', 'Le service des impôts qui s’occupe des activités professionnelles, dont la location meublée, même pour un particulier : régime simple ou réel, numéro SIRET, cotisation foncière des entreprises (CFE). On contacte celui du lieu du logement, par la messagerie de l’espace professionnel sur impots.gouv.fr, par téléphone ou sur place. Ses réponses sont gratuites.'],
+  sip: ['SIP (service des impôts des particuliers)', 'Le service des impôts pour la déclaration de revenus, l’avis d’impôt et le prélèvement à la source. On le contacte par la messagerie de l’espace particulier sur impots.gouv.fr, par téléphone ou sur place.'],
   regimereel: ['Régime réel', 'Le régime qui remplace le régime simple après deux années de suite au-dessus du plafond : on déduit les vraies dépenses et l’amortissement du logement, avec une déclaration 2031 et ses annexes 2033 à envoyer par internet.'],
   microbic: ['Micro-BIC', 'Le régime le plus simple pour une location meublée : on déclare les recettes, les impôts retirent l’abattement. Jusqu’à 77 700 € pour un meublé classé, 15 000 € sinon.'],
   net: ['Net versé', 'Ce que la plateforme vous a vraiment versé, après sa commission. Sert au budget, pas à la déclaration.'],
@@ -211,7 +213,7 @@ PAGES.impclasse = function () {
     </section>
     <div class="sec">À savoir</div><section class="card imp-form">
       <p class="tiny" style="margin:0">Le classement se renouvelle tous les 5 ans, avec une nouvelle visite.</p>
-      <p class="tiny" style="margin:0">Si le classement arrive en cours d’année, demandez au service des impôts des entreprises (SIE) à partir de quand il compte pour la déclaration.</p>
+      <p class="tiny" style="margin:0">Si le classement arrive en cours d’année, demandez au ${g('sie', 'service des impôts des entreprises (SIE)')} à partir de quand il compte pour la déclaration.</p>
       <p class="tiny" style="margin:0">Pour décider : comparez le prix de la visite (pour 5 ans) avec ce que le classement ferait gagner chaque année, dans « Estimer mon impôt » › « Et si… ? ».</p>
     </section>
     <button class="btn full" data-imp-go="impcalc">Voir ce que ça changerait pour moi</button>
@@ -360,7 +362,7 @@ PAGES.impcalc = function () {
       ${field('revenus.meuble.airbnb', 'Airbnb : brut du récapitulatif annuel')}${field('revenus.meuble.booking', 'Booking : brut du récapitulatif annuel')}${field('revenus.meuble.direct', 'En direct : recettes Bungalow saisies dans l’appli')}
       <p class="tiny" style="margin:0">On déclare le brut (ménage compris), pas le ${g('net', 'net versé')}. Case ${g('5ng', m.classe === true ? '5NG' : m.classe === false ? '5NH' : '5NG ou 5NH')}, ${g('microbic', 'régime micro-BIC')}.</p>
       ${r.plafondMeuble ? `<div class="imp-bar"><i style="width:${Math.min(100, Math.round(r.recettesMeuble / r.plafondMeuble * 100))}%"></i></div><p class="tiny" style="margin:0">${eur(r.recettesMeuble)} sur ${eur(r.plafondMeuble)} (plafond du régime simple)</p>` : ''}
-      ${r.plafondMeuble && (r.recettesMeuble > r.plafondMeuble * 0.8 || String(m.recettesN1 ?? '') !== '' || String(m.recettesN2 ?? '') !== '') ? `<p class="tiny" style="margin:4px 0 0"><b>Le régime simple ne s’arrête qu’après deux années de suite au-dessus du plafond.</b> Indiquez les recettes brutes des années précédentes (toutes plateformes) pour le vérifier :</p>${field('revenus.meuble.recettesN1', `Recettes brutes de ${an() - 1}`, { ph: '' })}${field('revenus.meuble.recettesN2', `Recettes brutes de ${an() - 2}`, { ph: '' })}` : ''}
+      ${r.plafondMeuble && (r.recettesMeuble > r.plafondMeuble * 0.8 || String(m.recettesN1 ?? '') !== '' || String(m.recettesN2 ?? '') !== '') ? `<p class="tiny" style="margin:4px 0 0"><b>Le régime simple ne s’arrête qu’après deux années de suite au-dessus du plafond</b> (ensuite, c’est le ${g('regimereel', 'régime réel')} ; en cas de doute, le ${g('sie', 'SIE')} répond gratuitement). Indiquez les recettes brutes des années précédentes (toutes plateformes) pour le vérifier :</p>${field('revenus.meuble.recettesN1', `Recettes brutes de ${an() - 1}`, { ph: '' })}${field('revenus.meuble.recettesN2', `Recettes brutes de ${an() - 2}`, { ph: '' })}` : ''}
       ${m.classe !== true ? `<button type="button" class="btn ghost full" data-imp-go="impclasse">Comment faire classer mon meublé ?</button>` : ''}
     </section>` : ''}
     ${DEP_LISTE.some(([k]) => s[k]) ? `<div class="sec">Dépenses qui réduisent l’impôt</div><section class="card imp-form">
@@ -375,6 +377,7 @@ PAGES.impcalc = function () {
     </section>` : ''}
     <div class="sec">${g('pas', 'Prélèvement à la source')} déjà payé</div><section class="card imp-form">
       ${field('pas.retenue8HV', 'Retenue sur la retraite ou le salaire (8HV)', { hint: 'Elle figure sur l’attestation de la caisse ou de l’employeur.' })}${field('pas.acomptes8HW', 'Acomptes payés (8HW)')}${field('pas.avance8EA', 'Avance reçue en janvier (8EA)')}
+      <p class="tiny" style="margin:0">Une question sur le prélèvement, le taux ou l’avis d’impôt : le ${g('sip', 'SIP')}, par la messagerie de l’espace particulier.</p>
     </section>
     <div class="sec">Le calcul, étape par étape</div>
     <section class="card imp-lines">${r.lignes.map(l => `<div class="imp-line ${l.total ? 'tot' : ''} ${l.montant < 0 ? 'imp-minus' : ''}"><span>${esc(l.libelle)}${l.note ? `<span class="tiny${l.alerte ? ' imp-alerte' : ''}" style="display:block">${esc(l.note)}</span>` : ''}</span><b>${l.cle === 'parts' ? String(l.montant).replace('.', ',') : eurS(l.montant)}</b></div>`).join('')}</section>
