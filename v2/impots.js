@@ -285,6 +285,37 @@ function fromOperations() {
   return tot;
 }
 
+/* ---------- Estimation en cours d'année : projection sur 12 mois (année en cours seulement) ----------
+   Les revenus réguliers et le prélèvement à la source sont ramenés à 12 mois ; la location reçoit les
+   réservations prévues, saisies à la main ; les dépenses et les placements restent ceux saisis.
+   « Ce que je recopie » n'utilise jamais la projection. */
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const projPossible = () => an() === new Date().getFullYear();
+const projMois = d => { const v = Math.floor(C.num(d.projection?.mois)); return v >= 1 && v <= 12 ? v : Math.max(1, new Date().getMonth()); };
+const projActive = d => projPossible() && d.projection?.on === true;
+function projeter(e, d) {
+  const f = 12 / projMois(d), x = v => (C.num(v) ? Math.round(C.num(v) * f) : v);
+  const rev = { ...e.revenus }, pas = { ...(e.pas || {}) };
+  ['pensions1AS', 'pensions1BS', 'salaires1AJ', 'salaires1BJ', 'fraisReels1AK', 'fraisReels1BK', 'salPart1AA', 'salPart1BA', 'chomage1AP', 'chomage1BP', 'rsa', 'foncier4BE'].forEach(k => { if (k in rev) rev[k] = x(rev[k]); });
+  if (rev.micro) rev.micro = { ...rev.micro, ca: x(rev.micro.ca) };
+  if (rev.meuble) rev.meuble = { ...rev.meuble, prevu: C.num(d.projection?.prevu) };
+  ['retenue8HV', 'acomptes8HW'].forEach(k => { pas[k] = x(pas[k]); });
+  return { ...e, revenus: rev, pas };
+}
+const entreeCalc = d => (projActive(d) ? projeter(entreeDe(d), d) : entreeDe(d));
+function projCarte(d) {
+  if (!projPossible()) return '';
+  const on = projActive(d), mo = projMois(d), m = d.revenus?.meuble || {}, s = d.situations || {};
+  if (on && !d.projection.mois) d.projection.mois = String(mo);   // le choix affiché = celui utilisé
+  const reste = 12 - mo, n1 = C.num(m.recettesN1);
+  return `<div class="sec">Estimation en cours d’année</div><section class="card imp-form">
+    ${field('projection.on', `Projeter sur toute l’année ${an()}`, { type: 'check', hint: 'Pour estimer l’impôt avant la fin de l’année : les montants saisis sont complétés jusqu’au 31 décembre.' })}
+    ${on ? `${field('projection.mois', 'Mes montants vont jusqu’à fin', { type: 'select', options: MOIS.map((t, i) => [String(i + 1), t]) })}
+      <p class="tiny" style="margin:0">Retraite, salaire, chômage et auto-entreprise sont ramenés à 12 mois (× ${String(Math.round(12 / mo * 100) / 100).replace('.', ',')}), comme le prélèvement à la source. Les dépenses et les placements restent ceux saisis.</p>
+      ${s.meuble && reste > 0 ? field('projection.prevu', `Location : réservations prévues d’ici le 31 décembre (brut)`, { hint: `Le prix total des séjours déjà réservés ou attendus après fin ${MOIS[mo - 1]}.${n1 ? ` <button type="button" class="link" data-imp-act="proj-n1">Estimer d’après ${an() - 1}</button> (${eur(Math.round(n1 * reste / 12))} : ${reste} mois sur 12 de ${eur(n1)}, sans tenir compte des saisons)` : ''}` }) : ''}` : ''}
+  </section>`;
+}
+
 /* ---------- « Où trouver ce montant ? » : pas à pas Airbnb, Booking, direct (sources : aide Airbnb, aide partenaires Booking) ---------- */
 function ouTrouver(k) {
   const y = an(), e = (n, t) => `<div class="imp-step-x"><span class="imp-num">${n}</span><div><p style="margin:0;color:var(--ink);font-size:15px">${t}</p></div></div>`;
@@ -369,18 +400,19 @@ function resultCard(r, titre) {
 }
 PAGES.impcalc = function () {
   const d = cur(), s = d.situations || {}, couple = ['marie', 'pacse'].includes(d.foyer?.situation), m = d.revenus?.meuble || {};
-  const r = C.calculer(entreeDe(d), an());
+  const E = entreeCalc(d), mm = E.revenus.meuble || {}, proj = projActive(d);
+  const r = C.calculer(E, an());
   const inconnu = s.meuble && (m.classe == null || m.classe === '');
-  const cmp = inconnu ? [true, false].map(c => C.calculer({ ...entreeDe(d), revenus: { ...entreeDe(d).revenus, meuble: { ...m, classe: c } } }, an())) : null;
+  const cmp = inconnu ? [true, false].map(c => C.calculer({ ...E, revenus: { ...E.revenus, meuble: { ...mm, classe: c } } }, an())) : null;
   /* « Et si… ? » : le résultat sans une source de location (direct, Airbnb, Booking), pour décider de la garder */
   const sansSource = [['direct', 'Sans la location en direct', 'Le direct rapporte'], ['airbnb', 'Sans Airbnb', 'Airbnb rapporte'], ['booking', 'Sans Booking', 'Booking rapporte']]
     .filter(([k]) => s.meuble && C.num(m[k]) > 0)
-    .map(([k, titre, phrase]) => ({ k, titre, phrase, r: C.calculer({ ...entreeDe(d), revenus: { ...entreeDe(d).revenus, meuble: { ...m, [k]: 0 } } }, an()) }));
-  const siClasse = s.meuble && m.classe === false && r.recettesMeuble > 0 ? C.calculer({ ...entreeDe(d), revenus: { ...entreeDe(d).revenus, meuble: { ...m, classe: true } } }, an()) : null;
-  const e0 = entreeDe(d), plusDons = C.calculer({ ...e0, reductions: { ...e0.reductions, dons7UF: C.num(e0.reductions.dons7UF) + 200 } }, an());
+    .map(([k, titre, phrase]) => ({ k, titre, phrase, r: C.calculer({ ...E, revenus: { ...E.revenus, meuble: { ...mm, [k]: 0 } } }, an()) }));
+  const siClasse = s.meuble && m.classe === false && r.recettesMeuble > 0 ? C.calculer({ ...E, revenus: { ...E.revenus, meuble: { ...mm, classe: true } } }, an()) : null;
+  const e0 = E, plusDons = C.calculer({ ...e0, reductions: { ...e0.reductions, dons7UF: C.num(e0.reductions.dons7UF) + 200 } }, an());
   const lvl = { erreur: 'Erreur', attention: 'À vérifier', conseil: 'Piste', info: 'Info' };
   return top('Estimer mon impôt', 'impots') + `<main class="imp">${banner()}${noteNaissance(d)}
-    ${resultCard(r, `Revenus ${an()}${r.provisoire ? ' · règles 2025 provisoires' : ''} · ${String(r.parts).replace('.', ',')} part${r.parts > 1 ? 's' : ''}`)}
+    ${resultCard(r, `${proj ? `Estimation sur toute l’année ${an()} (montants jusqu’à fin ${MOIS[projMois(d) - 1]})` : `Revenus ${an()}`}${r.provisoire ? ' · règles 2025 provisoires' : ''} · ${String(r.parts).replace('.', ',')} part${r.parts > 1 ? 's' : ''}`)}
     ${d.avisPrecedent?.impot ? `<p class="tiny" style="margin:6px 4px">Avis de l’an dernier : ${eur(d.avisPrecedent.impot)} d’impôt · ${g('rfr', 'revenu fiscal de référence')} ${eur(d.avisPrecedent.rfr)}</p>` : ''}
     ${!ui.impDemo && !ui.impSim ? `<div class="imp-row2"><button class="btn ghost" data-imp-act="sim-on">Faire une simulation</button><button class="btn ghost" data-imp-act="prefill">Reprendre mes opérations</button></div>` : ''}
     <div class="sec">Mes montants de l’année</div><section class="card imp-form">
@@ -415,7 +447,8 @@ PAGES.impcalc = function () {
       ${field('pas.retenue8HV', 'Retenue sur la retraite ou le salaire (8HV)', { hint: 'Elle figure sur l’attestation de la caisse ou de l’employeur.' })}${field('pas.acomptes8HW', 'Acomptes payés (8HW)')}${field('pas.avance8EA', 'Avance reçue en janvier (8EA)')}
       <p class="tiny" style="margin:0">Une question sur le prélèvement, le taux ou l’avis d’impôt : le ${g('sip', 'SIP')}, par la messagerie de l’espace particulier.</p>
     </section>
-    <div class="sec">Le calcul, étape par étape</div>
+    ${projCarte(d)}
+    <div class="sec">Le calcul, étape par étape${proj ? ' (projection)' : ''}</div>
     <section class="card imp-lines">${r.lignes.map(l => `<div class="imp-line ${l.total ? 'tot' : ''} ${l.montant < 0 ? 'imp-minus' : ''}"><span>${esc(l.libelle)}${l.note ? `<span class="tiny${l.alerte ? ' imp-alerte' : ''}" style="display:block">${esc(l.note)}</span>` : ''}</span><b>${l.cle === 'parts' ? String(l.montant).replace('.', ',') : eurS(l.montant)}</b></div>`).join('')}</section>
     <div class="sec">Vérification et audit</div>
     <section class="card imp-audit">${r.alertes.length ? r.alertes.map(a => `<p class="imp-al ${a.niveau}"><b>${lvl[a.niveau] || 'Info'}</b> ${esc(a.texte)}</p>`).join('') : '<p class="tiny" style="margin:0">Aucune incohérence détectée.</p>'}</section>
@@ -440,7 +473,7 @@ function recapHTML(d, r, forPrint) {
 }
 PAGES.imprecap = function () {
   const d = cur(), r = C.calculer(entreeDe(d), an());
-  return top('Ce que je recopie', 'impots') + `<main class="imp">${banner()}${noteNaissance(d)}
+  return top('Ce que je recopie', 'impots') + `<main class="imp">${banner()}${noteNaissance(d)}${projActive(d) ? '<p class="imp-note warn">Ici, les cases reprennent les montants saisis, sans la projection sur l’année : à la déclaration, on recopie les montants réels.</p>' : ''}
     ${resultCard(r, `Estimation · revenus ${an()}`)}
     <section class="card imp-recap">${recapHTML(d, r, false)}</section>
     <p class="tiny" style="margin:8px 4px">Les cases sont celles de la déclaration des revenus 2025. Vérifiez les formulaires de l’année avant de recopier. Les montants pré-remplis par les impôts sont à comparer, pas à retaper.</p>
@@ -492,6 +525,7 @@ document.addEventListener('click', e => {
   else if (act === 'export') { download(`${ED.key}-impots-${today()}.json`, JSON.stringify({ monBudgetImpots: 1, exporteLe: today(), impots: store() }, null, 1), 'application/json'); return; }
   else if (act === 'depenses') { depensesSheet(); return; }
   else if (act === 'ou') { ouTrouver(a.dataset.impOu); return; }
+  else if (act === 'proj-n1') { const d = cur(); d.projection ||= {}; d.projection.prevu = Math.round(C.num(d.revenus?.meuble?.recettesN1) * (12 - projMois(d)) / 12); persist(); }
   else if (act === 'print') { const d = cur(), r = C.calculer(entreeDe(d), an()); const pa = $('#printArea'); pa.innerHTML = `<div class="pr-head"><h1>Mes impôts · revenus ${an()}</h1></div><p class="pr-sub">Estimation : ${esc(r.soldeTexte)}. Une aide, pas un conseil fiscal : seul l’avis d’impôt fait foi.</p>${recapHTML(d, r, true)}`; setTimeout(() => window.print(), 250); return; }
   render();
 });

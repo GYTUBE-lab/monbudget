@@ -126,7 +126,7 @@ function calculer(entree, annee) {
 
   /* 3. Location meublée de tourisme (micro-BIC) */
   const m = r.meuble || {};
-  const recettes = euro(m.airbnb) + euro(m.booking) + euro(m.direct);
+  const recettes = euro(m.airbnb) + euro(m.booking) + euro(m.direct) + euro(m.prevu);   // prevu : réservations prévues (estimation en cours d'année seulement)
   let meubleNet = 0, regime = null;
   if (recettes) {
     regime = m.classe === true ? p.meuble.classe : p.meuble.nonClasse;
