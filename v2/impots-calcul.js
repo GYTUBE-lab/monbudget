@@ -21,6 +21,8 @@ const PARAMS = Object.freeze({
     dom: Object.freeze({ dom30: Object.freeze({ taux: 0.30, plafond: 2450 }), dom40: Object.freeze({ taux: 0.40, plafond: 4050 }) }),
     meuble: Object.freeze({ classe: Object.freeze({ abattement: 0.50, plafond: 77700 }), nonClasse: Object.freeze({ abattement: 0.30, plafond: 15000 }), minimum: 305 }),
     foncierMicro: Object.freeze({ abattement: 0.30, plafond: 15000 }),
+    microServices: Object.freeze({ abattement: 0.50, plafond: 77700, minimum: 305, tauxVL: 0.017 }),
+    lmp: 23000,
     ps: Object.freeze({ meuble: 0.186, placements: 0.172 }),
     pfu: 0.128, abattementDividendes: 0.40,
     dons: Object.freeze({ taux75: 0.75, plafond75Avant: 1000, plafond75Total: 2000, taux66: 0.66, limite66: 0.20 }),
@@ -57,6 +59,7 @@ function impotBareme(revenu, parts, p) {
 function tauxMarginal(revenu, parts, p) { const q = revenu / parts; for (const [haut, taux] of p.bareme) if (q <= haut) return taux; return p.bareme[p.bareme.length - 1][1]; }
 
 /* ---------- Parts ---------- */
+const C_rsa = r => euro(r.rsa) > 0;
 function partsDuFoyer(f) {
   const couple = f.situation === 'marie' || f.situation === 'pacse';
   const base = couple ? 2 : 1;
@@ -90,7 +93,7 @@ function calculer(entree, annee) {
   const ageD1 = age(f.naissance), ageD2 = P.couple ? age(f.naissanceConjoint) : 0;
 
   /* 1. Traitements, salaires, pensions */
-  const sal = [euro(r.salaires1AJ), euro(r.salaires1BJ)], frais = [euro(r.fraisReels1AK), euro(r.fraisReels1BK)];
+  const sal = [euro(r.salaires1AJ) + euro(r.salPart1AA) + euro(r.chomage1AP), euro(r.salaires1BJ) + euro(r.salPart1BA) + euro(r.chomage1BP)], frais = [euro(r.fraisReels1AK), euro(r.fraisReels1BK)];
   let salNet = 0;
   sal.forEach((v, i) => {
     if (!v) return;
@@ -99,7 +102,7 @@ function calculer(entree, annee) {
     if (frais[i] > 0 && frais[i] < forfait) alertes.push({ niveau: 'conseil', texte: `Déclarant ${i + 1} : les frais réels (${frais[i]} €) sont inférieurs à la déduction de 10 % (${Math.round(forfait)} €). Mieux vaut ne pas les déclarer.` });
     salNet += v - Math.min(ded, v);
   });
-  if (salNet) add('salaires', 'Salaires après déduction des frais', salNet);
+  if (salNet) add('salaires', 'Salaires, CESU et chômage, après déduction de 10 % (ou frais réels)', salNet);
   const pens = [euro(r.pensions1AS), euro(r.pensions1BS)];
   const totPens = pens[0] + pens[1];
   let abatPens = 0;
@@ -128,8 +131,20 @@ function calculer(entree, annee) {
     add('meuble', `Meublé de tourisme ${m.classe === true ? 'classé' : 'non classé'} (${caseM})`, recettes);
     add('abatMeuble', `− abattement de ${Math.round(regime.abattement * 100)} %`, -abat);
     if (recettes > regime.plafond) alertes.push({ niveau: 'erreur', texte: `Recettes du meublé (${recettes} €) au-delà de ${regime.plafond} € : le régime simple (micro-BIC) ne s'applique plus. Le calcul n'est pas fiable : demandez conseil.` });
+    if (recettes > p.lmp && recettes > salNet + totPens + microNet) alertes.push({ niveau: 'attention', texte: `Recettes de location au-delà de ${p.lmp} € et supérieures aux autres revenus d'activité : vous pourriez être loueur professionnel (LMP), avec d'autres règles. Demandez conseil.` });
     if (m.classe == null) alertes.push({ niveau: 'info', texte: 'Classement du meublé inconnu : le calcul principal suppose « non classé ». Comparez avec « classé » dans « Et si… ? ».' });
   }
+
+  /* 3 bis. Micro-entreprise, prestations de services (ménage…) */
+  const mi = r.micro || {}, ca = euro(mi.ca);
+  let microNet = 0, microVL = 0;
+  if (ca) {
+    const ms = p.microServices, netMs = ca - Math.max(ca * ms.abattement, Math.min(ms.minimum, ca));
+    if (yes(mi.vl)) { microVL = netMs; add('microVL', 'Micro-entreprise avec versement libératoire (5TB)', ca, { note: `impôt déjà payé à l'Urssaf (${(ms.tauxVL * 100).toFixed(1).replace('.', ',')} % du chiffre d'affaires) ; compte seulement pour le taux` }); }
+    else { microNet = netMs; add('micro', 'Micro-entreprise, prestations de services (5KP)', ca); add('abatMicro', `− abattement de ${Math.round(ms.abattement * 100)} %`, -(ca - netMs)); }
+    if (ca > ms.plafond) alertes.push({ niveau: 'erreur', texte: `Chiffre d'affaires de la micro-entreprise au-delà de ${ms.plafond} € : le régime micro ne s'applique plus.` });
+  }
+  if (C_rsa(r)) alertes.push({ niveau: 'info', texte: `RSA et prime d'activité (${euro(r.rsa)} €) : non imposables, rien à déclarer.` });
 
   /* 4. Revenus fonciers (micro-foncier) */
   const fonc = euro(r.foncier4BE);
@@ -137,7 +152,7 @@ function calculer(entree, annee) {
   if (fonc) { foncNet = fonc * (1 - p.foncierMicro.abattement); add('foncier', 'Location vide, après abattement de 30 % (4BE)', foncNet); if (fonc > p.foncierMicro.plafond) alertes.push({ niveau: 'erreur', texte: `Location vide au-delà de ${p.foncierMicro.plafond} € : le micro-foncier ne s'applique plus.` }); }
 
   /* 5. Revenu brut global, charges, revenu net global */
-  const rbg = Math.max(0, salNet + totPens - abatPens + rcmBareme + meubleNet + foncNet);
+  const rbg = Math.max(0, salNet + totPens - abatPens + rcmBareme + meubleNet + foncNet + microNet);
   add('rbg', 'Revenu brut global', rbg, { total: true });
   const csg = euro(c.csg6DE), palim = euro(c.pensionAlim6GU);
   if (csg) add('csg', '− CSG déductible (6DE)', -csg);
@@ -159,8 +174,9 @@ function calculer(entree, annee) {
 
   /* 7. Impôt au barème et plafonnement du quotient familial */
   add('parts', 'Nombre de parts', P.parts, { brut: true });
-  const impTout = arr(impotBareme(imposable, P.parts, p));
-  const impBase = arr(impotBareme(imposable, P.base, p));
+  const effet = (base, parts) => microVL ? impotBareme(base + microVL, parts, p) * (base / (base + microVL || 1)) : impotBareme(base, parts, p);   // taux effectif
+  const impTout = arr(effet(imposable, P.parts));
+  const impBase = arr(effet(imposable, P.base));
   let plafond = 0, complement = 0;
   const demiEnf = P.demiEnfants;
   const parentIsole = P.special.includes('parentIsole');
@@ -288,6 +304,8 @@ function cases(entree) {
   else { put('2042', 'W', 'Ancien combattant de plus de 74 ans', yes(f.caseW)); put('2042', 'L', 'Vit seul, a élevé seul un enfant 5 ans', yes(f.caseL)); put('2042', 'T', 'Parent isolé', yes(f.caseT)); put('2042', 'P', 'Invalidité', yes(f.caseP)); }
   put('2042', '1AJ', 'Salaires, déclarant 1', r.salaires1AJ); put('2042', '1BJ', 'Salaires, déclarant 2', r.salaires1BJ);
   put('2042', '1AK', 'Frais réels, déclarant 1', r.fraisReels1AK); put('2042', '1BK', 'Frais réels, déclarant 2', r.fraisReels1BK);
+  put('2042', '1AA', 'Salaires des particuliers employeurs (CESU), déclarant 1', r.salPart1AA); put('2042', '1BA', 'Salaires CESU, déclarant 2', r.salPart1BA);
+  put('2042', '1AP', 'Allocations chômage, déclarant 1', r.chomage1AP); put('2042', '1BP', 'Allocations chômage, déclarant 2', r.chomage1BP);
   put('2042', '1AS', 'Pensions et retraites, déclarant 1', r.pensions1AS); put('2042', '1BS', 'Pensions et retraites, déclarant 2', r.pensions1BS);
   put('2042', '2DC', 'Dividendes', r.dividendes2DC); put('2042', '2TR', 'Intérêts', r.interets2TR); put('2042', '2CK', 'Prélèvement de 12,8 % déjà versé', r.pfuDeja2CK); put('2042', '2OP', 'Option pour le barème', yes(r.option2OP));
   put('2042', '4BE', 'Location vide (micro-foncier)', r.foncier4BE);
@@ -295,6 +313,8 @@ function cases(entree) {
   put('2042', '7UD', 'Dons aux personnes en difficulté (1.1 au 13.10)', d.dons7UD); put('2042', '7UQ', 'Dons aux personnes en difficulté (14.10 au 31.12)', d.dons7UQ); put('2042', '7UF', 'Autres dons', d.dons7UF);
   put('2042', '7DB', 'Dépenses d’aide à domicile', d.aideDom7DB); put('2042', '7DR', 'Aides reçues pour l’aide à domicile', d.aideDom7DR); put('2042', '7DQ', 'Première année d’emploi à domicile', yes(d.premiereAnnee7DQ)); put('2042', '7DG', 'Carte d’invalidité (aide à domicile)', yes(d.invalide7DG));
   put('2042 RICI', '7CD', 'Hébergement en établissement, 1re personne', d.ehpad7CD); put('2042 RICI', '7CE', 'Hébergement en établissement, 2e personne', d.ehpad7CE);
+  const mi = r.micro || {};
+  if (yes(mi.vl)) put('2042 C PRO', '5TB', 'Micro-entreprise avec versement libératoire : chiffre d’affaires', mi.ca); else put('2042 C PRO', '5KP', 'Micro-entreprise, prestations de services : chiffre d’affaires', mi.ca);
   const rec = pos(m.airbnb) + pos(m.booking) + pos(m.direct);
   put('2042 C PRO', m.classe === true ? '5NG' : '5NH', m.classe === true ? 'Meublé de tourisme classé, recettes brutes' : 'Meublé de tourisme non classé, recettes brutes', rec);
   return out;

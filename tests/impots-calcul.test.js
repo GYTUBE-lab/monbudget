@@ -36,4 +36,11 @@ eq('texte → nombre', sale.lignes.find(l => l.cle === 'pensions').montant, 1200
 const pl = I.calculer({ foyer: { situation: 'celibataire', naissance: 1950 }, revenus: { pensions1AS: 18000, dividendes2DC: 3000, pfuDeja2CK: 384 } }, 2025);
 show('Retraite 18 000 € + 3 000 € de dividendes (12,8 % par défaut)', pl);
 
+/* 7. Profil type « Blondine » (inventé) : chômage, RSA, location en Guadeloupe, ménage en auto-entrepreneuse */
+const bl = vl => I.calculer({ foyer: { situation: 'celibataire', naissance: 1975, residence: 'dom30' }, revenus: { chomage1AP: 6000, rsa: 2400, micro: { ca: 5000, vl }, meuble: { classe: false, airbnb: 4000, booking: 2000, direct: 1500 } } }, 2025);
+const b1 = bl(false), b2 = bl(true); show('Chômage 6 000 € + RSA + location 7 500 € + ménage 5 000 € (sans versement libératoire)', b1); show('Même profil, ménage avec versement libératoire', b2);
+eq('chômage −10 %', b1.lignes.find(l => l.cle === 'salaires').montant, 5400); eq('micro net', b1.lignes.find(l => l.cle === 'abatMicro').montant, -2500);
+eq('RSA non imposable', b1.alertes.some(a => /RSA/.test(a.texte)), true); eq('case 5KP', I.cases({ revenus: { micro: { ca: 5000 } } }).some(c => c.case === '5KP'), true); eq('case 5TB', I.cases({ revenus: { micro: { ca: 5000, vl: true } } }).some(c => c.case === '5TB'), true);
+const cesu = I.calculer({ foyer: { situation: 'celibataire', naissance: 1975 }, revenus: { salPart1AA: 8000 } }, 2025); eq('CESU −10 %', cesu.lignes.find(l => l.cle === 'salaires').montant, 7200);
+
 console.log(`\n${ok} vérifications réussies, ${ko} en échec.`); process.exit(ko ? 1 : 0);

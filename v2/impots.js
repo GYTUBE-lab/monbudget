@@ -42,6 +42,36 @@ const GLOSS = {
 };
 const g = (key, txt) => `<button type="button" class="imp-g" data-imp-g="${key}">${txt}</button>`;
 
+/* ---------- Nature fiscale des catégories de revenus de Mon Budget ---------- */
+const NATURES = [['', 'Ne pas compter'], ['retraite', 'Retraite, pension'], ['salaire', 'Salaire'], ['cesu', 'Salaire de particuliers (CESU)'], ['chomage', 'Chômage'], ['rsa', 'RSA, prime d’activité (non imposable)'], ['micro', 'Auto-entreprise (prestations, ménage…)'], ['meuble', 'Location meublée de tourisme'], ['foncier', 'Location vide'], ['placements', 'Dividendes, intérêts']];
+function devinerNature(c) {
+  const n = (c.name + ' ' + (c.subs || []).join(' ')).toLowerCase();
+  if (c.group === 'bungalow' || /airbnb|booking|location meubl|bungalow|g[iî]te/.test(n)) return 'meuble';
+  if (/retrait|pension/.test(n)) return 'retraite';
+  if (/ch[oô]mage|\bare\b|france travail|p[oô]le emploi/.test(n)) return 'chomage';
+  if (/\brsa\b|prime d.activit|\bcaf\b|alloc.* famil/.test(n)) return 'rsa';
+  if (/cesu|particulier employeur/.test(n)) return 'cesu';
+  if (/auto.?entrepr|micro|m[ée]nage|prestation/.test(n)) return 'micro';
+  if (/salaire|paie|\bpaye\b/.test(n)) return 'salaire';
+  if (/loyer|location vide/.test(n)) return 'foncier';
+  if (/dividende|int[ée]r[êe]ts?\b|placement/.test(n)) return 'placements';
+  return '';
+}
+const catsRevenus = () => (state.categories || []).filter(c => c.kind === 'in' || c.kind === 'both' || (state.transactions || []).some(t => t.type === 'income' && t.category === c.name));
+function natures() { const s = store(); s.natures ||= {}; for (const c of catsRevenus()) if (!(c.name in s.natures)) s.natures[c.name] = devinerNature(c); return s.natures; }
+const SIT_DE = { retraite: 'retraite', salaire: 'salaires', cesu: 'salaires', chomage: 'chomage', rsa: 'rsa', micro: 'micro', meuble: 'meuble', foncier: 'foncier', placements: 'placements' };
+/* Profil impôts configuré automatiquement d'après les revenus utilisés dans Mon Budget (l'utilisateur peut décocher). */
+function autoConfig(d) {
+  if (ui.impDemo) return;
+  const nat = natures(), used = new Set();
+  for (const t of state.transactions || []) if (t.type === 'income' && nat[t.category]) used.add(nat[t.category]);
+  d.situations ||= {}; d.auto ||= {};
+  let n = 0;
+  if (!hasBungalow()) used.delete('meuble');   // Bungalow non « Suivi à part » : pas de location meublée proposée
+  for (const k of used) { const sit = SIT_DE[k]; if (sit && d.auto[sit] !== true) { d.situations[sit] = true; d.auto[sit] = true; n++; } }
+  if (n) save();
+}
+
 /* ---------- Données ---------- */
 const anneeDefaut = () => { const d = new Date(); return d.getMonth() < 6 ? d.getFullYear() - 1 : d.getFullYear(); };
 function store() {
@@ -84,8 +114,8 @@ function field(path, label, opts = {}) {
   const v = getP(cur(), path), changed = (ui.impDemo || ui.impSim) && String(v ?? '') !== String(getP(ref(), path) ?? '');
   const cls = changed ? ' imp-changed' : '';
   if (opts.type === 'check') return `<label class="imp-chk${cls}"><input type="checkbox" data-imp-f="${path}" ${v === true ? 'checked' : ''}><span>${label}${opts.hint ? `<span class="tiny" style="display:block">${opts.hint}</span>` : ''}</span></label>`;
-  if (opts.type === 'select') return `<label class="f${cls}">${label}<select data-imp-f="${path}" data-imp-kind="${opts.kind || 'text'}">${opts.options.map(([k, t]) => `<option value="${esc(k)}" ${String(v ?? '') === String(k) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>${opts.hint ? `<span class="tiny">${opts.hint}</span>` : ''}</label>`;
-  return `<label class="f${cls}">${label}<input type="text" inputmode="decimal" autocomplete="off" data-imp-f="${path}" value="${esc(v ?? '')}" placeholder="${opts.ph || '0'}">${opts.hint ? `<span class="tiny">${opts.hint}</span>` : ''}</label>`;
+  if (opts.type === 'select') return `<label class="f${cls}"><span>${label}</span><select data-imp-f="${path}" data-imp-kind="${opts.kind || 'text'}">${opts.options.map(([k, t]) => `<option value="${esc(k)}" ${String(v ?? '') === String(k) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>${opts.hint ? `<span class="tiny">${opts.hint}</span>` : ''}</label>`;
+  return `<label class="f${cls}"><span>${label}</span><input type="text" inputmode="decimal" autocomplete="off" data-imp-f="${path}" value="${esc(v ?? '')}" placeholder="${opts.ph || '0'}">${opts.hint ? `<span class="tiny">${opts.hint}</span>` : ''}</label>`;
 }
 const yearSelect = () => { const now = new Date().getFullYear(); const ys = [now - 2, now - 1, now].filter(y => y >= 2025); return `<label class="f imp-year">Déclaration de<select data-imp-act="year">${ys.map(y => `<option value="${y}" ${y === an() ? 'selected' : ''}>${y + 1} · revenus ${y}</option>`).join('')}</select></label>`; };
 
@@ -94,6 +124,9 @@ function docsList(d) {
   const s = d.situations || {}, dom = String(d.foyer?.residence || '').startsWith('dom'), out = [];
   const add = (k, doc, org, how) => out.push({ k, doc, org, how });
   if (s.retraite) { add('ret-base', 'Retraite de base : montant imposable', dom ? 'CGSS (outre-mer)' : 'Assurance retraite (Carsat)', 'Espace personnel › « Consulter le montant déclaré à l’administration fiscale »'); add('ret-compl', 'Retraite complémentaire : attestation fiscale', 'Agirc-Arrco', 'Espace personnel › Mes services › Mes attestations fiscales'); }
+  if (s.chomage) add('chomage', 'Chômage : attestation fiscale', 'France Travail', 'Espace personnel › Mes attestations');
+  if (s.salaires) add('salaires', 'Salaires : montant imposable (CESU : attestation fiscale salarié)', 'Employeur, ou Urssaf Cesu pour les particuliers employeurs', 'Bulletins de paie de décembre, ou cesu.urssaf.fr › espace salarié');
+  if (s.micro) add('micro', 'Auto-entreprise : chiffre d’affaires de l’année', 'Urssaf (autoentrepreneur.urssaf.fr)', 'Total des déclarations mensuelles ou trimestrielles');
   if (s.aideDom) add('aide', 'Aide à domicile : attestation annuelle', 'Urssaf (Cesu) ou l’organisme', 'Compte Cesu › « Mon avantage fiscal », ou attestation remise avant le 31 mars');
   if (s.dons) add('dons', 'Dons : reçus fiscaux', 'Chaque association', 'À demander si non reçus');
   if (s.placements) add('ifu', 'Dividendes, intérêts : IFU', 'La banque', 'Début d’année ou espace client');
@@ -119,6 +152,7 @@ function etapes(d) {
 
 /* ---------- Page : Mes impôts ---------- */
 PAGES.impots = function () {
+  autoConfig(saved());
   const d = cur(), st = etapes(d), done = st.filter(x => x.done).length, next = st.find(x => !x.done) || st[3];
   const prov = !C.PARAMS[an()];
   return top('Mes impôts') + `<main class="imp">${banner()}
@@ -139,6 +173,7 @@ PAGES.impots = function () {
 
 /* ---------- Page : Mon profil ---------- */
 PAGES.impprofil = function () {
+  autoConfig(saved());
   const d = cur(), couple = ['marie', 'pacse'].includes(d.foyer?.situation);
   const yrs = [['', '—']]; for (let y = new Date().getFullYear() - 18; y >= 1920; y--) yrs.push([String(y), String(y)]);
   const sit = (k, t, hint) => field('situations.' + k, t, { type: 'check', hint });
@@ -151,11 +186,17 @@ PAGES.impprofil = function () {
       ${field('foyer.residence', 'Où j’habite', { type: 'select', options: [['hexagone', 'Hexagone (métropole)'], ['dom30', 'Guadeloupe, Martinique, La Réunion'], ['dom40', 'Guyane, Mayotte']], hint: 'En outre-mer, l’impôt est réduit automatiquement (30 % ou 40 %).' })}
     </section>
     <div class="sec">Mes revenus</div><section class="card imp-form">
-      ${sit('retraite', 'Retraite, pension')}${sit('salaires', 'Salaire')}
+      ${sit('retraite', 'Retraite, pension')}${sit('salaires', 'Salaire (y compris CESU)')}${sit('chomage', 'Chômage')}${sit('rsa', 'RSA, prime d’activité', 'Non imposables : rien à déclarer.')}
+      ${sit('micro', 'Auto-entreprise (ménage, prestations…)')}
+      ${d.situations?.micro ? field('revenus.micro.vl', 'J’ai opté pour le versement libératoire de l’impôt (Urssaf)', { type: 'check', hint: 'Si vous ne savez pas, regardez vos déclarations Urssaf : l’impôt y est alors payé chaque mois ou trimestre.' }) : ''}
       ${sit('meuble', 'Location meublée de tourisme (bungalow…)')}
       ${d.situations?.meuble ? field('revenus.meuble.classe', `Mon meublé est-il ${g('meubleclasse', 'classé')} ?`, { type: 'select', kind: 'bool', options: [['', 'Je ne sais pas'], ['true', 'Oui, j’ai la décision de classement'], ['false', 'Non']], hint: 'Avec « Je ne sais pas », le calcul montre les deux cas.' }) : ''}
       ${sit('foncier', 'Location vide (non meublée)')}${sit('placements', 'Dividendes, intérêts')}
     </section>
+    ${ui.impDemo ? '' : `<div class="sec">Mes revenus dans Mon Budget</div><section class="card imp-form">
+      <p class="tiny" style="margin:0">Chaque catégorie de revenus indique ce qu’elle représente pour les impôts. L’appli l’a devinée d’après le nom : corrigez si besoin. Le profil se coche ensuite tout seul.</p>
+      ${catsRevenus().map(c => `<label class="f">${esc(c.name)}<select data-imp-nat="${esc(c.name)}">${NATURES.map(([k, t]) => `<option value="${k}" ${natures()[c.name] === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`).join('') || '<p class="tiny">Aucune catégorie de revenus.</p>'}
+    </section>`}
     <div class="sec">Mes dépenses qui réduisent l’impôt</div><section class="card imp-form">
       ${sit('aideDom', 'Aide à domicile (ménage, jardinage…)')}${sit('dons', 'Dons aux associations')}${sit('ehpad', 'Hébergement en établissement (EHPAD)', 'Pour vous ou un membre du foyer. Aider un parent qui ne vit pas chez vous relève de la pension alimentaire (6GU).')}
     </section>
@@ -181,12 +222,12 @@ PAGES.impdocs = function () {
 
 /* ---------- Reprendre les montants des opérations (lecture seule) ---------- */
 function fromOperations() {
-  const y = String(an()), tot = { retraite: 0, airbnb: 0, booking: 0, direct: 0, aide: 0, dons: 0 };
+  const y = String(an()), nat = natures(), tot = { retraite: 0, salaire: 0, cesu: 0, chomage: 0, rsa: 0, micro: 0, foncier: 0, placements: 0, airbnb: 0, booking: 0, direct: 0, aide: 0, dons: 0 };
   for (const t of state.transactions || []) {
     if (!t.date || t.date.slice(0, 4) !== y) continue;
-    const grp = catByName(t.category)?.group, txt = `${t.category} ${t.subcategory || ''} ${t.label}`.toLowerCase();
-    if (t.type === 'income' && grp === 'bungalow') { const k = /airbnb/.test(txt) ? 'airbnb' : /booking/.test(txt) ? 'booking' : 'direct'; tot[k] += t.amount; }
-    else if (t.type === 'income' && /retrait|pension/.test(txt)) tot.retraite += t.amount;
+    const grp = catByName(t.category)?.group, txt = `${t.category} ${t.subcategory || ''} ${t.label}`.toLowerCase(), k0 = t.type === 'income' ? nat[t.category] : '';
+    if (k0 === 'meuble') { const k = /airbnb/.test(txt) ? 'airbnb' : /booking/.test(txt) ? 'booking' : 'direct'; tot[k] += t.amount; }
+    else if (k0) tot[k0] += t.amount;
     else if (t.type === 'expense' && /domicile|m[ée]nage|jardin|cesu/.test(txt) && grp !== 'bungalow') tot.aide += t.amount;
     else if (t.type === 'expense' && /\bdons?\b|association/.test(txt)) tot.dons += t.amount;
   }
@@ -214,9 +255,13 @@ PAGES.impcalc = function () {
     <div class="sec">Mes montants de l’année</div><section class="card imp-form">
       ${s.retraite ? field('revenus.pensions1AS', 'Retraites et pensions (1AS)') + (couple ? field('revenus.pensions1BS', 'Retraites du conjoint (1BS)') : '') : ''}
       ${s.salaires ? field('revenus.salaires1AJ', 'Salaires (1AJ)') + field('revenus.fraisReels1AK', 'Frais réels, si plus avantageux (1AK)') + (couple ? field('revenus.salaires1BJ', 'Salaires du conjoint (1BJ)') : '') : ''}
+      ${s.chomage ? field('revenus.chomage1AP', 'Allocations chômage (1AP)', { hint: 'Pré-rempli par les impôts : comparez avec l’attestation France Travail.' }) : ''}
+      ${s.salaires ? field('revenus.salPart1AA', 'Salaires de particuliers employeurs, CESU (1AA)') : ''}
+      ${s.micro ? field('revenus.micro.ca', `Auto-entreprise : chiffre d’affaires de l’année (${d.revenus?.micro?.vl === true ? '5TB' : '5KP'})`, { hint: 'Le total déclaré à l’Urssaf, avant toute déduction.' }) : ''}
+      ${s.rsa ? field('revenus.rsa', 'RSA, prime d’activité (pour information)', { hint: 'Non imposables : ce montant n’entre pas dans le calcul.' }) : ''}
       ${s.foncier ? field('revenus.foncier4BE', 'Location vide : loyers (4BE)') : ''}
       ${s.placements ? field('revenus.dividendes2DC', 'Dividendes (2DC)') + field('revenus.interets2TR', 'Intérêts (2TR)') + field('revenus.pfuDeja2CK', 'Acompte de 12,8 % déjà prélevé par la banque (2CK)') + field('revenus.option2OP', `Imposer au barème plutôt qu’au ${g('pfu', 'taux de 12,8 %')} (2OP)`, { type: 'check' }) : ''}
-      ${!s.retraite && !s.salaires && !s.foncier && !s.placements && !s.meuble ? '<p class="tiny">Cochez vos revenus dans « Mon profil ».</p>' : ''}
+      ${!s.retraite && !s.salaires && !s.chomage && !s.micro && !s.rsa && !s.foncier && !s.placements && !s.meuble ? '<p class="tiny">Cochez vos revenus dans « Mon profil ».</p>' : ''}
     </section>
     ${s.meuble ? `<div class="sec">Location meublée · ${g('brut', 'recettes brutes')}</div><section class="card imp-form">
       ${field('revenus.meuble.airbnb', 'Airbnb : brut du récapitulatif annuel')}${field('revenus.meuble.booking', 'Booking : brut du récapitulatif annuel')}${field('revenus.meuble.direct', 'En direct : recettes Bungalow saisies dans l’appli')}
@@ -300,7 +345,7 @@ document.addEventListener('click', e => {
   else if (act === 'prefill') {
     const t = fromOperations(), d = saved(); let n = 0;
     const put = (path, v) => { if (v > 0) { setP(d, path, v); n++; } };
-    put('revenus.pensions1AS', t.retraite); put('revenus.meuble.direct', t.direct); put('reductions.aideDom7DB', t.aide); put('reductions.dons7UF', t.dons);
+    put('revenus.pensions1AS', t.retraite); put('revenus.salaires1AJ', t.salaire); put('revenus.salPart1AA', t.cesu); put('revenus.chomage1AP', t.chomage); put('revenus.rsa', t.rsa); put('revenus.micro.ca', t.micro); put('revenus.foncier4BE', t.foncier); put('revenus.meuble.direct', t.direct); put('reductions.aideDom7DB', t.aide); put('reductions.dons7UF', t.dons);
     if (t.retraite) d.situations.retraite = true; if (t.direct || t.airbnb || t.booking) d.situations.meuble = true; if (t.aide) d.situations.aideDom = true; if (t.dons) d.situations.dons = true;
     save(); toast(n ? `${n} montant(s) repris de vos opérations ${an()}. Vérifiez-les.` + (t.airbnb || t.booking ? ' Airbnb et Booking : saisissez le brut du récapitulatif.' : '') : `Aucune opération ${an()} reconnue.`, 5000);
   }
@@ -315,6 +360,7 @@ document.addEventListener('change', e => {
     el.files[0].text().then(txt => { try { const j = JSON.parse(txt); const imp = j.impots || j; if (!imp || typeof imp !== 'object' || typeof imp.annees !== 'object') throw Error(); if (!confirm('Remplacer vos données impôts par celles du fichier ? Vos opérations ne changent pas.')) return; state.impots = imp; save(); render(); toast('Données impôts importées.'); } catch { alert('Ce fichier ne contient pas de données impôts de Mon Budget.'); } });
     return;
   }
+  if (el.dataset.impNat != null) { natures()[el.dataset.impNat] = el.value; const d = saved(); d.auto = {}; autoConfig(d); save(); render(); return; }
   const path = el.dataset.impF; if (!path) return;
   let v;
   if (el.type === 'checkbox') v = el.checked;
