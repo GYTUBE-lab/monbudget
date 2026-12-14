@@ -121,11 +121,13 @@ function field(path, label, opts = {}) {
 const yearSelect = () => { const now = new Date().getFullYear(); const ys = [now - 2, now - 1, now].filter(y => y >= 2025); return `<label class="f imp-year">Déclaration de<select data-imp-act="year">${ys.map(y => `<option value="${y}" ${y === an() ? 'selected' : ''}>${y + 1} · revenus ${y}</option>`).join('')}</select></label>`; };
 
 /* Carte du combattant : la demi-part suppose plus de 74 ans. La question n’apparaît qu’à partir de cet âge,
-   ou si l’année de naissance manque, ou si la case est déjà cochée (rien n’est caché ni effacé). */
+   ou si la case est déjà cochée (rien n’est caché ni effacé). Sans année de naissance, elle reste masquée. */
+const naissanceManque = d => { const f = d.foyer || {}, couple = ['marie', 'pacse'].includes(f.situation);
+  return !(C.num(f.naissance) > 1900) || (couple && !(C.num(f.naissanceConjoint) > 1900)); };
+const noteNaissance = d => naissanceManque(d) ? `<p class="imp-note warn">L’année de naissance est obligatoire : elle change le calcul (abattement après 65 ans, carte du combattant). <button type="button" class="link" data-imp-go="impprofil">La remplir dans Mon profil ›</button></p>` : '';
 function montrerCombattant(d, couple) {
   const f = d.foyer || {}, n1 = C.num(f.naissance), n2 = couple ? C.num(f.naissanceConjoint) : 0;
   if (couple ? f.caseS === true : f.caseW === true) return true;
-  if (n1 < 1900 || (couple && n2 < 1900)) return true;
   return Math.max(n1 > 1900 ? an() - n1 : 0, n2 > 1900 ? an() - n2 : 0) > 74;
 }
 
@@ -148,7 +150,7 @@ function docsList(d) {
   return out;
 }
 function etapes(d) {
-  const profil = !!(d.foyer?.situation && C.num(d.foyer?.naissance) > 1900);
+  const profil = !!d.foyer?.situation && !naissanceManque(d);
   const docs = docsList(d), recus = docs.filter(x => d.docs?.[x.k]).length;
   const r = d.revenus || {}, m = r.meuble || {};
   const montants = ['pensions1AS', 'pensions1BS', 'salaires1AJ', 'salaires1BJ', 'foncier4BE', 'dividendes2DC', 'interets2TR'].some(k => C.num(r[k]) > 0) || ['airbnb', 'booking', 'direct'].some(k => C.num(m[k]) > 0);
@@ -185,13 +187,13 @@ PAGES.impots = function () {
 PAGES.impprofil = function () {
   autoConfig(saved());
   const d = cur(), couple = ['marie', 'pacse'].includes(d.foyer?.situation);
-  const yrs = [['', '—']]; for (let y = new Date().getFullYear() - 18; y >= 1920; y--) yrs.push([String(y), String(y)]);
+  const yrs = [['', 'Choisir l’année']]; for (let y = new Date().getFullYear() - 18; y >= 1920; y--) yrs.push([String(y), String(y)]);
   const sit = (k, t, hint) => field('situations.' + k, t, { type: 'check', hint });
   return top('Mon profil', 'impots') + `<main class="imp">${banner()}
     <div class="sec">Mon foyer au 31 décembre ${an()}</div><section class="card imp-form">
-      ${field('foyer.naissance', 'Mon année de naissance', { type: 'select', options: yrs })}
+      ${field('foyer.naissance', 'Mon année de naissance <span class="imp-req">obligatoire</span>', { type: 'select', options: yrs, hint: C.num(d.foyer?.naissance) > 1900 ? '' : '<span class="imp-req">À remplir : elle change le calcul.</span>' })}
       ${field('foyer.situation', 'Ma situation de famille', { type: 'select', options: [['', '—'], ['celibataire', 'Célibataire'], ['marie', 'Marié(e)'], ['pacse', 'Pacsé(e)'], ['divorce', 'Divorcé(e) ou séparé(e)'], ['veuf', 'Veuf(ve)']] })}
-      ${couple ? field('foyer.naissanceConjoint', 'Année de naissance du conjoint', { type: 'select', options: yrs }) : ''}
+      ${couple ? field('foyer.naissanceConjoint', 'Année de naissance du conjoint <span class="imp-req">obligatoire</span>', { type: 'select', options: yrs, hint: C.num(d.foyer?.naissanceConjoint) > 1900 ? '' : '<span class="imp-req">À remplir : elle change le calcul.</span>' }) : ''}
       ${field('foyer.enfants', 'Enfants à charge', { ph: '0' })}
       ${field('foyer.residence', 'Où j’habite', { type: 'select', options: [['hexagone', 'Hexagone (métropole)'], ['dom30', 'Guadeloupe, Martinique, La Réunion'], ['dom40', 'Guyane, Mayotte']], hint: 'En outre-mer, l’impôt est réduit automatiquement (30 % ou 40 %).' })}
     </section>
@@ -258,7 +260,7 @@ PAGES.impcalc = function () {
   const sansDirect = s.meuble && C.num(m.direct) > 0 ? C.calculer({ ...entreeDe(d), revenus: { ...d.revenus, meuble: { ...m, direct: 0 } } }, an()) : null;
   const plusDons = C.calculer({ ...entreeDe(d), reductions: { ...d.reductions, dons7UF: C.num(d.reductions?.dons7UF) + 200 } }, an());
   const lvl = { erreur: 'Erreur', attention: 'À vérifier', conseil: 'Piste', info: 'Info' };
-  return top('Estimer mon impôt', 'impots') + `<main class="imp">${banner()}
+  return top('Estimer mon impôt', 'impots') + `<main class="imp">${banner()}${noteNaissance(d)}
     ${resultCard(r, `Revenus ${an()}${r.provisoire ? ' · règles 2025 provisoires' : ''} · ${String(r.parts).replace('.', ',')} part${r.parts > 1 ? 's' : ''}`)}
     ${d.avisPrecedent?.impot ? `<p class="tiny" style="margin:6px 4px">Avis de l’an dernier : ${eur(d.avisPrecedent.impot)} d’impôt · ${g('rfr', 'revenu fiscal de référence')} ${eur(d.avisPrecedent.rfr)}</p>` : ''}
     ${!ui.impDemo && !ui.impSim ? `<div class="imp-row2"><button class="btn ghost" data-imp-act="sim-on">Faire une simulation</button><button class="btn ghost" data-imp-act="prefill">Reprendre mes opérations</button></div>` : ''}
@@ -310,7 +312,7 @@ function recapHTML(d, r, forPrint) {
 }
 PAGES.imprecap = function () {
   const d = cur(), r = C.calculer(entreeDe(d), an());
-  return top('Ce que je recopie', 'impots') + `<main class="imp">${banner()}
+  return top('Ce que je recopie', 'impots') + `<main class="imp">${banner()}${noteNaissance(d)}
     ${resultCard(r, `Estimation · revenus ${an()}`)}
     <section class="card imp-recap">${recapHTML(d, r, false)}</section>
     <p class="tiny" style="margin:8px 4px">Les cases sont celles de la déclaration des revenus 2025. Vérifiez les formulaires de l’année avant de recopier. Les montants pré-remplis par les impôts sont à comparer, pas à retaper.</p>
@@ -396,7 +398,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-imp-remclo
 
 /* ---------- Styles du module (préfixe imp-) ---------- */
 const css = `
-.imp .imp-year{margin:0 0 10px}.imp-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;font-size:13.5px}.imp-note.warn{background:var(--warn-l);color:var(--warn)}
+.imp .imp-year{margin:0 0 10px}.imp-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;font-size:13.5px}.imp-note.warn{background:var(--warn-l);color:var(--warn)}.imp-req{color:var(--warn);font-weight:700;font-size:12px;margin-left:6px}.imp-note .link{display:inline;padding:0;font-size:13.5px}
 .imp-bar{height:8px;border-radius:99px;background:var(--teal-l);overflow:hidden;margin:8px 0 4px}.imp-bar i{display:block;height:100%;background:var(--teal);border-radius:99px}
 .imp-steps{display:flex;flex-direction:column;gap:8px;margin:12px 0}
 .imp-step{display:flex;align-items:center;gap:12px;min-height:76px;border:2px solid var(--line);border-radius:18px;background:#fff;padding:10px 12px;text-align:left;font:inherit;color:var(--ink);cursor:pointer}
