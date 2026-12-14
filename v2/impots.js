@@ -120,6 +120,15 @@ function field(path, label, opts = {}) {
 }
 const yearSelect = () => { const now = new Date().getFullYear(); const ys = [now - 2, now - 1, now].filter(y => y >= 2025); return `<label class="f imp-year">Déclaration de<select data-imp-act="year">${ys.map(y => `<option value="${y}" ${y === an() ? 'selected' : ''}>${y + 1} · revenus ${y}</option>`).join('')}</select></label>`; };
 
+/* Carte du combattant : la demi-part suppose plus de 74 ans. La question n’apparaît qu’à partir de cet âge,
+   ou si l’année de naissance manque, ou si la case est déjà cochée (rien n’est caché ni effacé). */
+function montrerCombattant(d, couple) {
+  const f = d.foyer || {}, n1 = C.num(f.naissance), n2 = couple ? C.num(f.naissanceConjoint) : 0;
+  if (couple ? f.caseS === true : f.caseW === true) return true;
+  if (n1 < 1900 || (couple && n2 < 1900)) return true;
+  return Math.max(n1 > 1900 ? an() - n1 : 0, n2 > 1900 ? an() - n2 : 0) > 74;
+}
+
 /* ---------- Étapes : état d'avancement ---------- */
 function docsList(d) {
   const s = d.situations || {}, dom = String(d.foyer?.residence || '').startsWith('dom'), out = [];
@@ -202,7 +211,7 @@ PAGES.impprofil = function () {
       ${sit('aideDom', 'Aide à domicile (ménage, jardinage…)')}${sit('dons', 'Dons aux associations')}${sit('ehpad', 'Hébergement en établissement (EHPAD)', 'Pour vous ou un membre du foyer. Aider un parent qui ne vit pas chez vous relève de la pension alimentaire (6GU).')}
     </section>
     <div class="sec">Situation · ${g('demipart', 'demi-part')}</div><section class="card imp-form">
-      ${couple ? field('foyer.caseS', 'Carte du combattant, l’un de nous a plus de 74 ans (case S)', { type: 'check' }) : field('foyer.caseW', 'Carte du combattant, plus de 74 ans (case W)', { type: 'check' })}
+      ${montrerCombattant(d, couple) ? (couple ? field('foyer.caseS', 'Carte du combattant, l’un de nous a plus de 74 ans (case S)', { type: 'check' }) : field('foyer.caseW', 'Carte du combattant, plus de 74 ans (case W)', { type: 'check' })) : ''}
       ${field('foyer.caseP', 'Carte d’invalidité (case P)', { type: 'check' })}${couple ? field('foyer.caseF', 'Carte d’invalidité du conjoint (case F)', { type: 'check' }) : ''}
       ${couple ? '' : field('foyer.caseL', 'Je vis seul(e) et j’ai élevé seul(e) un enfant 5 ans (case L)', { type: 'check' })}
       ${couple ? '' : field('foyer.caseT', 'Parent isolé avec enfant à charge (case T)', { type: 'check' })}
