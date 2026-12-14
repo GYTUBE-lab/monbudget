@@ -36,7 +36,8 @@ const PARAMS = Object.freeze({
   })
 });
 /* En attendant la loi de finances 2027, les revenus 2026 sont estimés avec les règles 2025. */
-const anneeParams = an => PARAMS[an] ? { an: Number(an), p: PARAMS[an], provisoire: false } : { an: 2025, p: PARAMS[2025], provisoire: true };
+/* an : l'année des revenus demandée (pour les âges et les années citées) ; p : ses règles, ou celles de 2025 en attendant (provisoire) */
+const anneeParams = an => PARAMS[an] ? { an: Number(an), p: PARAMS[an], provisoire: false } : { an: Number(an) > 2000 ? Number(an) : 2025, p: PARAMS[2025], provisoire: true };
 
 /* ---------- Entrées sûres : vide = 0, virgule ou point, jamais NaN ---------- */
 function num(v) {
@@ -132,11 +133,32 @@ function calculer(entree, annee) {
     const caseM = m.classe === true ? '5NG' : '5NH';
     const abat = Math.max(recettes * regime.abattement, Math.min(p.meuble.minimum, recettes));
     meubleNet = recettes - abat;
-    const horsPlafond = recettes > regime.plafond;
-    add('meuble', `Meublé de tourisme ${m.classe === true ? 'classé' : 'non classé'} (${caseM})`, recettes,
-      horsPlafond ? { alerte: true, note: `Au-delà de ${regime.plafond.toLocaleString('fr-FR')} € : le régime simple ne s'applique plus (régime réel obligatoire). Calcul indicatif seulement.` } : {});
+    /* Le régime simple ne cesse que si le plafond est dépassé deux années de suite (N-2 et N-1).
+       L'année en cours compte pour l'avenir : dépassée avec N-1, le régime réel s'applique l'année suivante. */
+    const fr = v => v.toLocaleString('fr-FR'), pl = regime.plafond, plS = fr(pl);
+    const connu = v => v !== undefined && v !== null && String(v).trim() !== '';
+    const k1 = connu(m.recettesN1), k2 = connu(m.recettesN2), n1 = euro(m.recettesN1), n2 = euro(m.recettesN2);
+    const conseil = 'Pour être conseillé : le service des impôts des entreprises (SIE), gratuit, ou un comptable, une plateforme en ligne spécialisée, un organisme de gestion agréé.';
+    const classeTxt = m.classe === true ? '' : ` Un meublé classé a un plafond de ${fr(p.meuble.classe.plafond)} €.`;
+    let noteM = null, niveauM = null, texteM = null;
+    if (k1 && k2 && n1 > pl && n2 > pl) {
+      noteM = `Plafond de ${plS} € dépassé en ${an - 2} et en ${an - 1} : le régime réel s'applique cette année. Calcul indicatif seulement.`;
+      niveauM = 'erreur'; texteM = `Recettes du meublé au-delà de ${plS} € deux années de suite (${an - 2} : ${fr(n2)} € ; ${an - 1} : ${fr(n1)} €) : le régime simple (micro-BIC) ne s'applique plus pour les revenus ${an}. C'est le régime réel (déclaration 2031 et annexes 2033, frais réels et amortissement). Le calcul ici n'est qu'indicatif. ${conseil}${classeTxt}`;
+    } else if (recettes > pl) {
+      if (k1 && n1 > pl) {
+        noteM = `Au-delà de ${plS} € en ${an - 1} et en ${an} : le régime réel s'appliquera à partir de ${an + 1}.`;
+        niveauM = 'attention'; texteM = `Recettes du meublé au-delà de ${plS} € en ${an - 1} (${fr(n1)} €) et en ${an} (${fr(recettes)} €). ${k2 ? `Comme ${an - 2} était sous le plafond, le régime simple s'applique encore aux revenus ${an}.` : `Le régime simple s'applique encore aux revenus ${an} si les recettes de ${an - 2} ne dépassaient pas ${plS} € : indiquez-les pour vérifier.`} En revanche, le régime réel deviendra obligatoire à partir des revenus ${an + 1}. ${conseil}${classeTxt}`;
+      } else if (k1) {
+        noteM = `Au-delà de ${plS} € cette année seulement : le régime simple reste possible. À surveiller l'an prochain.`;
+        niveauM = 'attention'; texteM = `Recettes du meublé (${fr(recettes)} €) au-delà de ${plS} € en ${an}, mais pas en ${an - 1} : le régime simple s'applique encore. Si le plafond est de nouveau dépassé en ${an + 1}, le régime réel deviendra obligatoire à partir de ${an + 2}.${classeTxt}`;
+      } else {
+        noteM = `Au-delà de ${plS} € : le régime simple reste possible si l'une des deux années précédentes était sous ce plafond. Indiquez leurs recettes pour vérifier.`;
+        niveauM = 'attention'; texteM = `Recettes du meublé (${fr(recettes)} €) au-delà de ${plS} €. Le régime simple (micro-BIC) ne cesse qu'après deux années de suite au-dessus du plafond : indiquez les recettes de ${an - 1} et de ${an - 2} pour savoir quel régime s'applique.${classeTxt}`;
+      }
+    }
+    add('meuble', `Meublé de tourisme ${m.classe === true ? 'classé' : 'non classé'} (${caseM})`, recettes, noteM ? { alerte: true, note: noteM } : {});
     add('abatMeuble', `− abattement de ${Math.round(regime.abattement * 100)} %`, -abat);
-    if (recettes > regime.plafond) alertes.push({ niveau: 'erreur', texte: `Recettes du meublé (${recettes.toLocaleString('fr-FR')} €) au-delà de ${regime.plafond.toLocaleString('fr-FR')} € : le régime simple (micro-BIC) ne s'applique plus : c'est le régime réel (déclaration 2031 et annexes 2033, frais réels et amortissement). Le calcul ici n'est qu'indicatif. Pour être conseillé : le service des impôts des entreprises (SIE), gratuit, ou un comptable, une plateforme en ligne spécialisée, un organisme de gestion agréé.${m.classe === true ? '' : ' Un meublé classé reste au régime simple jusqu’à ' + p.meuble.classe.plafond.toLocaleString('fr-FR') + ' €.'}` });
+    if (texteM) alertes.push({ niveau: niveauM, texte: texteM });
     if (recettes > p.lmp && recettes > salNet + totPens + microNet) alertes.push({ niveau: 'attention', texte: `Recettes de location au-delà de ${p.lmp} € et supérieures aux autres revenus d'activité : vous pourriez être loueur professionnel (LMP), avec d'autres règles. Demandez conseil.` });
     if (m.classe == null) alertes.push({ niveau: 'info', texte: 'Classement du meublé inconnu : le calcul principal suppose « non classé ». Comparez avec « classé » dans « Et si… ? ».' });
   }

@@ -62,4 +62,14 @@ eq('raison âge', /65 ans ou plus/.test(lib({ foyer: { situation: 'celibataire',
 eq('raison invalidité', /carte d’invalidité/.test(lib({ foyer: { situation: 'celibataire', naissance: 1980, caseP: true }, revenus: { salaires1AJ: 15000 } })), true);
 eq('raison conjoint', /conjoint : 65 ans ou plus/.test(lib({ foyer: { situation: 'marie', naissance: 1980, naissanceConjoint: 1950 }, revenus: { pensions1AS: 15000 } })), true);
 
+/* 10. Plafond du régime simple : il ne cesse qu'après deux années de suite au-dessus (N-2 et N-1) */
+const plf = m => I.calculer({ foyer: { situation: 'celibataire', naissance: 1975 }, revenus: { meuble: { classe: false, ...m } } }, 2025);
+const niv = r => (r.alertes.find(a => /plafond|au-delà/.test(a.texte)) || {}).niveau;
+eq('dépassé une année, années passées inconnues', niv(plf({ airbnb: 19000 })), 'attention');
+eq('dépassé cette année seulement', /reste possible/.test(plf({ airbnb: 19000, recettesN1: 12000 }).lignes.find(l => l.cle === 'meuble').note), true);
+eq('N-1 et N dépassés : réel l’an prochain', /à partir de 2026/.test(plf({ airbnb: 19000, recettesN1: 16000 }).lignes.find(l => l.cle === 'meuble').note), true);
+eq('N-2 et N-1 dépassés : réel cette année', niv(plf({ airbnb: 12000, recettesN1: 16000, recettesN2: 17000 })), 'erreur');
+eq('sous le plafond : aucune remarque', plf({ airbnb: 12000 }).lignes.find(l => l.cle === 'meuble').note, undefined);
+eq('années citées pour 2026', /2025 et en 2026 : le régime réel s'appliquera à partir de 2027/.test(I.calculer({ foyer: { situation: 'celibataire', naissance: 1975 }, revenus: { meuble: { classe: false, airbnb: 19000, recettesN1: 16000 } } }, 2026).lignes.find(l => l.cle === 'meuble').note), true);
+
 console.log(`\n${ok} vérifications réussies, ${ko} en échec.`); process.exit(ko ? 1 : 0);

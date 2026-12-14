@@ -28,7 +28,8 @@ const GLOSS = {
   credit: ['Crédit d’impôt', 'Une somme retirée de l’impôt, et remboursée si elle dépasse l’impôt. Exemple : l’aide à domicile.'],
   decote: ['Décote', 'Une réduction automatique pour les petits impôts. Rien à remplir.'],
   demipart: ['Demi-part', 'Une part en plus dans le calcul, qui baisse l’impôt. Exemple : carte du combattant après 74 ans.'],
-  meubleclasse: ['Meublé classé', 'Un meublé noté en étoiles après la visite d’un organisme agréé. La décision est valable 5 ans et donne 50 % d’abattement au lieu de 30 %.'],
+  meubleclasse: ['Meublé classé', 'Un meublé noté de 1 à 5 étoiles après la visite d’un organisme accrédité ou agréé. La décision est valable 5 ans et donne 50 % d’abattement au lieu de 30 %, avec un plafond de 77 700 € au lieu de 15 000 €. La démarche est expliquée dans « Faire classer mon meublé ».'],
+  regimereel: ['Régime réel', 'Le régime qui remplace le régime simple après deux années de suite au-dessus du plafond : on déduit les vraies dépenses et l’amortissement du logement, avec une déclaration 2031 et ses annexes 2033 à envoyer par internet.'],
   microbic: ['Micro-BIC', 'Le régime le plus simple pour une location meublée : on déclare les recettes, les impôts retirent l’abattement. Jusqu’à 77 700 € pour un meublé classé, 15 000 € sinon.'],
   net: ['Net versé', 'Ce que la plateforme vous a vraiment versé, après sa commission. Sert au budget, pas à la déclaration.'],
   ps: ['Prélèvements sociaux', 'Une taxe qui s’ajoute à l’impôt sur les revenus de location : 18,6 % de la part imposée. Exemple : 10 000 € de recettes non classées, 7 000 € imposés, environ 1 302 €.'],
@@ -187,6 +188,36 @@ PAGES.impots = function () {
     <p class="tiny imp-disc">Une aide pour comprendre et vérifier, pas un conseil fiscal. Seul l’avis d’impôt fait foi. Vos opérations ne sont jamais modifiées par cette rubrique.</p></main>`;
 };
 
+/* ---------- Page : Faire classer mon meublé (sources : Atout France, entreprises.gouv.fr, impots.gouv.fr, service-public.fr) ---------- */
+PAGES.impclasse = function () {
+  const d = cur(), m = d.revenus?.meuble || {}, p = C.anneeParams(an()).p;
+  const etape = (n, t, x) => `<div class="imp-step-x"><span class="imp-num">${n}</span><div><b>${t}</b><p>${x}</p></div></div>`;
+  const fr = v => Number(v).toLocaleString('fr-FR');
+  return top('Faire classer mon meublé', 'impprofil') + `<main class="imp">${banner()}
+    <section class="card"><p style="margin:0">Le classement donne au meublé de <b>1 à 5 étoiles</b>. Il est <b>volontaire</b> et vaut <b>5 ans</b>. Ce n’est pas la déclaration en mairie, ni le numéro d’enregistrement : c’est une démarche à part.</p></section>
+    <div class="sec">Ce que ça change</div><section class="card imp-form">
+      <div class="imp-cmp"><div><span>Non classé</span><b>30 % d’abattement</b><span class="tiny">régime simple jusqu’à ${fr(p.meuble.nonClasse.plafond)} €</span></div><div><span>Classé</span><b>50 % d’abattement</b><span class="tiny">régime simple jusqu’à ${fr(p.meuble.classe.plafond)} €</span></div></div>
+      <p class="tiny" style="margin:0">Exemple : sur 10 000 € de recettes, 7 000 € sont imposés sans classement, 5 000 € avec. Les ${g('ps', 'prélèvements sociaux')} baissent d’autant.</p>
+      <p class="tiny" style="margin:0">Taxe de séjour : avec étoiles, un tarif fixe par nuit et par personne selon le nombre d’étoiles ; sans classement, un pourcentage du prix de la nuit (entre 1 et 5 %, fixé par la commune).</p>
+      <p class="tiny" style="margin:0">Les étoiles peuvent aussi être affichées sur Airbnb et Booking.</p>
+    </section>
+    <div class="sec">Les étapes</div><section class="card imp-form">
+      ${etape(1, 'Choisir un organisme de contrôle', 'Un organisme <b>accrédité</b> par le COFRAC ou <b>agréé</b>. La liste officielle est sur le site d’Atout France (classement.atout-france.fr). Pour la Guadeloupe, l’office de tourisme ou le Comité du tourisme des îles de Guadeloupe peut indiquer ceux qui se déplacent aux Saintes.')}
+      ${etape(2, 'Demander la visite et un devis', 'Le prix est libre : souvent entre 150 € et 350 € en métropole, selon la taille du logement, plus le déplacement. Pour une île, demandez le prix total avant d’accepter. On indique le nombre d’étoiles visé.')}
+      ${etape(3, 'Préparer le logement', 'Le meublé est noté tel qu’il est le jour de la visite, sur une grille de plus d’une centaine de critères : équipements, services aux clients, accessibilité et environnement. Surface minimale : 9 m² avec cuisine séparée, ou 12 m² avec un coin cuisine, pour un logement d’une pièce. La grille complète est publiée par Atout France.')}
+      ${etape(4, 'La visite', 'Elle dure environ une heure, en présence de la personne qui loue ou de quelqu’un qui la représente.')}
+      ${etape(5, 'Le certificat de visite', 'Dans le mois qui suit, l’organisme envoie le rapport, la grille remplie et la proposition de classement. On a 15 jours pour la refuser ; sans refus, le classement est acquis.')}
+      ${etape(6, 'Après le classement', 'Garder la <b>décision de classement</b> (elle peut être demandée par les impôts). Prévenir la mairie (taxe de séjour au tarif des étoiles), mettre à jour les annonces Airbnb et Booking, puis choisir « Oui » à « Mon meublé est-il classé ? » dans Mon profil.')}
+    </section>
+    <div class="sec">À savoir</div><section class="card imp-form">
+      <p class="tiny" style="margin:0">Le classement se renouvelle tous les 5 ans, avec une nouvelle visite.</p>
+      <p class="tiny" style="margin:0">Si le classement arrive en cours d’année, demandez au service des impôts des entreprises (SIE) à partir de quand il compte pour la déclaration.</p>
+      <p class="tiny" style="margin:0">Pour décider : comparez le prix de la visite (pour 5 ans) avec ce que le classement ferait gagner chaque année, dans « Estimer mon impôt » › « Et si… ? ».</p>
+    </section>
+    <button class="btn full" data-imp-go="impcalc">Voir ce que ça changerait pour moi</button>
+  </main>`;
+};
+
 /* ---------- Page : Mon profil ---------- */
 PAGES.impprofil = function () {
   autoConfig(saved());
@@ -206,7 +237,7 @@ PAGES.impprofil = function () {
       ${sit('micro', 'Auto-entreprise (ménage, prestations…)')}
       ${d.situations?.micro ? field('revenus.micro.vl', `J’ai opté pour le ${g('vl', 'versement libératoire')} de l’impôt (Urssaf)`, { type: 'check', hint: 'Si vous ne savez pas, regardez vos déclarations Urssaf : l’impôt y est alors payé chaque mois ou trimestre.' }) : ''}
       ${sit('meuble', 'Location meublée de tourisme (bungalow…)')}
-      ${d.situations?.meuble ? field('revenus.meuble.classe', `Mon meublé est-il ${g('meubleclasse', 'classé')} ?`, { type: 'select', kind: 'bool', options: [['', 'Je ne sais pas'], ['true', 'Oui, j’ai la décision de classement'], ['false', 'Non']], hint: 'Avec « Je ne sais pas », le calcul montre les deux cas.' }) : ''}
+      ${d.situations?.meuble ? field('revenus.meuble.classe', `Mon meublé est-il ${g('meubleclasse', 'classé')} ?`, { type: 'select', kind: 'bool', options: [['', 'Je ne sais pas'], ['true', 'Oui, j’ai la décision de classement'], ['false', 'Non']], hint: 'Avec « Je ne sais pas », le calcul montre les deux cas. <button type="button" class="link" data-imp-go="impclasse">Comment faire classer mon meublé ?</button>' }) : ''}
       ${sit('foncier', 'Location vide (non meublée)')}${sit('placements', 'Dividendes, intérêts')}
     </section>
     ${ui.impDemo ? '' : `<div class="sec">Mes revenus dans Mon Budget</div><section class="card imp-form">
@@ -307,6 +338,7 @@ PAGES.impcalc = function () {
   const sansSource = [['direct', 'Sans la location en direct', 'Le direct rapporte'], ['airbnb', 'Sans Airbnb', 'Airbnb rapporte'], ['booking', 'Sans Booking', 'Booking rapporte']]
     .filter(([k]) => s.meuble && C.num(m[k]) > 0)
     .map(([k, titre, phrase]) => ({ k, titre, phrase, r: C.calculer({ ...entreeDe(d), revenus: { ...entreeDe(d).revenus, meuble: { ...m, [k]: 0 } } }, an()) }));
+  const siClasse = s.meuble && m.classe === false && r.recettesMeuble > 0 ? C.calculer({ ...entreeDe(d), revenus: { ...entreeDe(d).revenus, meuble: { ...m, classe: true } } }, an()) : null;
   const e0 = entreeDe(d), plusDons = C.calculer({ ...e0, reductions: { ...e0.reductions, dons7UF: C.num(e0.reductions.dons7UF) + 200 } }, an());
   const lvl = { erreur: 'Erreur', attention: 'À vérifier', conseil: 'Piste', info: 'Info' };
   return top('Estimer mon impôt', 'impots') + `<main class="imp">${banner()}${noteNaissance(d)}
@@ -328,6 +360,8 @@ PAGES.impcalc = function () {
       ${field('revenus.meuble.airbnb', 'Airbnb : brut du récapitulatif annuel')}${field('revenus.meuble.booking', 'Booking : brut du récapitulatif annuel')}${field('revenus.meuble.direct', 'En direct : recettes Bungalow saisies dans l’appli')}
       <p class="tiny" style="margin:0">On déclare le brut (ménage compris), pas le ${g('net', 'net versé')}. Case ${g('5ng', m.classe === true ? '5NG' : m.classe === false ? '5NH' : '5NG ou 5NH')}, ${g('microbic', 'régime micro-BIC')}.</p>
       ${r.plafondMeuble ? `<div class="imp-bar"><i style="width:${Math.min(100, Math.round(r.recettesMeuble / r.plafondMeuble * 100))}%"></i></div><p class="tiny" style="margin:0">${eur(r.recettesMeuble)} sur ${eur(r.plafondMeuble)} (plafond du régime simple)</p>` : ''}
+      ${r.plafondMeuble && (r.recettesMeuble > r.plafondMeuble * 0.8 || String(m.recettesN1 ?? '') !== '' || String(m.recettesN2 ?? '') !== '') ? `<p class="tiny" style="margin:4px 0 0"><b>Le régime simple ne s’arrête qu’après deux années de suite au-dessus du plafond.</b> Indiquez les recettes brutes des années précédentes (toutes plateformes) pour le vérifier :</p>${field('revenus.meuble.recettesN1', `Recettes brutes de ${an() - 1}`, { ph: '' })}${field('revenus.meuble.recettesN2', `Recettes brutes de ${an() - 2}`, { ph: '' })}` : ''}
+      ${m.classe !== true ? `<button type="button" class="btn ghost full" data-imp-go="impclasse">Comment faire classer mon meublé ?</button>` : ''}
     </section>` : ''}
     ${DEP_LISTE.some(([k]) => s[k]) ? `<div class="sec">Dépenses qui réduisent l’impôt</div><section class="card imp-form">
       ${s.aideDom ? field('reductions.aideDom7DB', `Aide à domicile payée (7DB) · ${g('credit', 'crédit d’impôt')}`) + field('reductions.aideDom7DR', 'Aides reçues pour l’aide à domicile (7DR)') + field('reductions.premiereAnnee7DQ', 'Première année d’emploi à domicile (7DQ)', { type: 'check' }) : ''}
@@ -348,6 +382,7 @@ PAGES.impcalc = function () {
     <section class="card imp-audit">${r.alertes.length ? r.alertes.map(a => `<p class="imp-al ${a.niveau}"><b>${lvl[a.niveau] || 'Info'}</b> ${esc(a.texte)}</p>`).join('') : '<p class="tiny" style="margin:0">Aucune incohérence détectée.</p>'}</section>
     <div class="sec">Et si… ?</div><section class="card imp-whatif">
       ${cmp ? `<div class="imp-cmp"><div><span>Classé (5NG, 50 %)</span><b>${esc(cmp[0].soldeTexte)}</b></div><div><span>Non classé (5NH, 30 %)</span><b>${esc(cmp[1].soldeTexte)}</b></div></div><p class="tiny" style="margin:6px 0 10px">Différence : ${eur(Math.abs(cmp[1].solde - cmp[0].solde))} par an. Vérifiez la décision de classement, puis répondez dans « Mon profil ».</p>` : ''}
+      ${siClasse ? `<div class="imp-line"><span>Si le meublé était classé (simulation seulement)</span><b>${esc(siClasse.soldeTexte)}</b></div><p class="tiny" style="margin:0 0 8px">Le classement ferait environ ${eur(Math.max(0, r.solde - siClasse.solde))} de moins par an, à comparer au prix de la visite (valable 5 ans). <button type="button" class="link" data-imp-go="impclasse">Comment faire classer ›</button></p>` : ''}
       ${sansSource.map(x => `<div class="imp-line"><span>${x.titre} (simulation seulement)</span><b>${esc(x.r.soldeTexte)}</b></div><p class="tiny" style="margin:0 0 8px">${x.phrase} ${eur(m[x.k])} de recettes${x.k === 'direct' ? '' : ' brutes'} et ajoute environ ${eur(Math.max(0, r.solde - x.r.solde))} d’impôt et de prélèvements.</p>`).join('')}
       <div class="imp-line"><span>200 € de dons en plus (7UF)</span><b>${eurS(plusDons.solde - r.solde)}</b></div>
       ${r.comparaisonRCM ? `<div class="imp-line"><span>${r.comparaisonRCM.option ? 'Sans' : 'Avec'} l’option 2OP</span><b>${eurS(r.comparaisonRCM.autre - r.comparaisonRCM.actuel)}</b></div>` : ''}
@@ -453,7 +488,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-imp-remclo
 
 /* ---------- Styles du module (préfixe imp-) ---------- */
 const css = `
-.imp .imp-year{margin:0 0 10px}.imp-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;font-size:13.5px}.imp-note.warn{background:var(--warn-l);color:var(--warn)}.imp-deps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}.imp-deps li{display:flex;gap:8px;align-items:flex-start;font-weight:600;font-size:15px}.imp-deps svg{flex:none;margin-top:2px;color:var(--teal)}.imp-dep{padding:4px 0}.imp-line .imp-alerte{color:var(--danger);font-weight:700;margin-top:2px}.imp-req{color:var(--warn);font-weight:700;font-size:12px;margin-left:6px}.imp-note .link{display:inline;padding:0;font-size:13.5px}
+.imp .imp-year{margin:0 0 10px}.imp-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;font-size:13.5px}.imp-note.warn{background:var(--warn-l);color:var(--warn)}.imp-deps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}.imp-deps li{display:flex;gap:8px;align-items:flex-start;font-weight:600;font-size:15px}.imp-deps svg{flex:none;margin-top:2px;color:var(--teal)}.imp-dep{padding:4px 0}.imp-line .imp-alerte{color:var(--danger);font-weight:700;margin-top:2px}.imp-step-x{display:flex;gap:12px;align-items:flex-start}.imp-step-x .imp-num{flex:none}.imp-step-x p{margin:2px 0 0;font-size:13.5px;color:var(--muted)}.imp-req{color:var(--warn);font-weight:700;font-size:12px;margin-left:6px}.imp-note .link{display:inline;padding:0;font-size:13.5px}
 .imp-bar{height:8px;border-radius:99px;background:var(--teal-l);overflow:hidden;margin:8px 0 4px}.imp-bar i{display:block;height:100%;background:var(--teal);border-radius:99px}
 .imp-steps{display:flex;flex-direction:column;gap:8px;margin:12px 0}
 .imp-step{display:flex;align-items:center;gap:12px;min-height:76px;border:2px solid var(--line);border-radius:18px;background:#fff;padding:10px 12px;text-align:left;font:inherit;color:var(--ink);cursor:pointer}
