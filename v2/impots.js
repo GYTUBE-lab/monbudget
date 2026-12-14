@@ -285,6 +285,42 @@ function fromOperations() {
   return tot;
 }
 
+/* ---------- « Où trouver ce montant ? » : pas à pas Airbnb, Booking, direct (sources : aide Airbnb, aide partenaires Booking) ---------- */
+function ouTrouver(k) {
+  const y = an(), e = (n, t) => `<div class="imp-step-x"><span class="imp-num">${n}</span><div><p style="margin:0;color:var(--ink);font-size:15px">${t}</p></div></div>`;
+  const avert = '<p class="tiny" style="margin:0">Les plateformes changent parfois le nom de leurs menus. Si un nom ne correspond pas, cherchez « revenus » ou « relevés » dans leur centre d’aide.</p>';
+  const P = {
+    airbnb: ['Airbnb : trouver le brut', [
+      'Sur un ordinateur de préférence, connectez-vous à airbnb.fr avec le compte hôte du bungalow.',
+      'Cliquez sur <b>Menu</b> (en haut à droite), puis sur <b>Revenus</b>.',
+      `Choisissez <b>Payés</b>, puis filtrez : dates du <b>1er janvier au 31 décembre ${y}</b>, et l’annonce du bungalow.`,
+      'Relevez le total des <b>revenus bruts</b> : c’est ce que les voyageurs ont payé pour le logement, ménage compris, <b>avant</b> les frais de service d’Airbnb. Ne prenez pas le « total net » versé sur le compte.',
+      'Si une ligne <b>Ajustements</b> ou <b>Régularisations</b> apparaît (annulation, remboursement), tenez-en compte et gardez une trace.',
+      'Pour garder un justificatif : <b>Exporter CSV</b> sur la même page, ou <b>Rapports</b> › <b>Créer un rapport</b> › <b>Obtenir le rapport PDF</b>.',
+      'En janvier, Airbnb envoie aussi un e-mail avec les revenus bruts transmis aux impôts : comparez avec votre montant.'
+    ], 'La taxe de séjour collectée par Airbnb pour la commune n’est pas une recette : elle ne se déclare pas.'],
+    booking: ['Booking : trouver le brut', [
+      'Sur un ordinateur de préférence, connectez-vous à l’extranet Booking (admin.booking.com). Un code de vérification est envoyé par SMS ou dans l’application Pulse.',
+      'Ouvrez l’onglet <b>Finances</b>, puis <b>Relevés de réservation</b>.',
+      `Ouvrez ou téléchargez les relevés de <b>chaque mois de ${y}</b>.`,
+      'Additionnez le <b>montant total</b> des séjours : le prix payé par le voyageur, ménage compris, <b>avant</b> la commission de Booking. Ne prenez pas le montant versé sur le compte après commission.',
+      'Ne comptez pas les réservations annulées sans paiement. La commission apparaît à part, dans <b>Finances</b> › <b>Factures</b> : elle ne se déduit pas.',
+      'Gardez les relevés téléchargés comme justificatif.'
+    ], 'La taxe de séjour n’est pas une recette : si elle figure dans le total, retirez-la.'],
+    direct: ['En direct : trouver le total', [
+      'Rassemblez les contrats de location et les reçus des séjours en direct de l’année.',
+      `Additionnez tout ce que les voyageurs ont payé du 1er janvier au 31 décembre ${y} : nuits, ménage et autres frais.`,
+      'Sans plateforme, il n’y a pas de commission : le brut est le montant encaissé.',
+      'Ne comptez pas la taxe de séjour, reversée à la mairie.'
+    ], ''],
+  }[k];
+  if (!P) return;
+  let extra = '';
+  if (k === 'direct') { const t = fromOperations().direct; if (t > 0) extra = `<p class="imp-note">Dans Mon Budget, les recettes du bungalow de ${y} qui ne citent ni Airbnb ni Booking totalisent <b>${eur(t)}</b>. Si elles correspondent bien aux séjours en direct, sans retenue, vous pouvez recopier ce montant.</p>`; }
+  openSheet(P[0], P[1].map((t, i) => e(i + 1, t)).join('') + (P[2] ? `<p class="small" style="margin:0"><b>À savoir :</b> ${P[2]}</p>` : '') + extra + avert,
+    '<button type="button" class="btn full" data-act="close">J’ai compris</button>');
+}
+
 /* ---------- Page : Estimer mon impôt ---------- */
 /* Dépenses qui réduisent l'impôt : choisies dans une fenêtre. Un montant ne compte que si sa dépense est choisie
    (les montants d'une dépense décochée restent enregistrés, ils ne sont simplement plus comptés). */
@@ -359,7 +395,7 @@ PAGES.impcalc = function () {
       ${!s.retraite && !s.salaires && !s.chomage && !s.micro && !s.rsa && !s.foncier && !s.placements ? `<p class="tiny" style="margin:0">${s.meuble ? 'Seule la location est cochée dans « Mon profil » : ses montants sont juste en dessous.' : 'Cochez vos revenus dans « Mon profil ».'}</p>` : ''}
     </section>
     ${s.meuble ? `<div class="sec">Location meublée · ${g('brut', 'recettes brutes')}</div><section class="card imp-form">
-      <p class="tiny" style="margin:0"><b>À saisir à la main</b> : Mon Budget garde ce qui a été versé (le ${g('net', 'net')}), alors que la déclaration demande le ${g('brut', 'brut')}. « Reprendre mes opérations » ne remplit pas ces cases.</p>${field('revenus.meuble.airbnb', 'Airbnb : brut du récapitulatif annuel')}${field('revenus.meuble.booking', 'Booking : brut du récapitulatif annuel')}${field('revenus.meuble.direct', 'En direct : total payé par les voyageurs', { hint: 'Tout ce que les voyageurs en direct ont payé dans l’année, ménage compris.' })}
+      <p class="tiny" style="margin:0"><b>À saisir à la main</b> : Mon Budget garde ce qui a été versé (le ${g('net', 'net')}), alors que la déclaration demande le ${g('brut', 'brut')}. « Reprendre mes opérations » ne remplit pas ces cases.</p>${field('revenus.meuble.airbnb', 'Airbnb : brut du récapitulatif annuel', { hint: '<button type="button" class="link" data-imp-act="ou" data-imp-ou="airbnb">Où trouver ce montant ?</button>' })}${field('revenus.meuble.booking', 'Booking : brut du récapitulatif annuel', { hint: '<button type="button" class="link" data-imp-act="ou" data-imp-ou="booking">Où trouver ce montant ?</button>' })}${field('revenus.meuble.direct', 'En direct : total payé par les voyageurs', { hint: 'Tout ce que les voyageurs en direct ont payé dans l’année, ménage compris. <button type="button" class="link" data-imp-act="ou" data-imp-ou="direct">Où trouver ce montant ?</button>' })}
       <p class="tiny" style="margin:0">On déclare le brut (ménage compris), pas le ${g('net', 'net versé')}. Case ${g('5ng', m.classe === true ? '5NG' : m.classe === false ? '5NH' : '5NG ou 5NH')}, ${g('microbic', 'régime micro-BIC')}.</p>
       ${r.plafondMeuble ? `<div class="imp-bar"><i style="width:${Math.min(100, Math.round(r.recettesMeuble / r.plafondMeuble * 100))}%"></i></div><p class="tiny" style="margin:0">${eur(r.recettesMeuble)} sur ${eur(r.plafondMeuble)} (plafond du régime simple)</p>` : ''}
       ${r.plafondMeuble && (r.recettesMeuble > r.plafondMeuble * 0.8 || String(m.recettesN1 ?? '') !== '' || String(m.recettesN2 ?? '') !== '') ? `<p class="tiny" style="margin:4px 0 0"><b>Le régime simple ne s’arrête qu’après deux années de suite au-dessus du plafond</b> (ensuite, c’est le ${g('regimereel', 'régime réel')} ; en cas de doute, le ${g('sie', 'SIE')} répond gratuitement). Indiquez les recettes brutes des années précédentes (toutes plateformes) pour le vérifier :</p>${field('revenus.meuble.recettesN1', `Recettes brutes de ${an() - 1}`, { ph: '' })}${field('revenus.meuble.recettesN2', `Recettes brutes de ${an() - 2}`, { ph: '' })}` : ''}
@@ -455,6 +491,7 @@ document.addEventListener('click', e => {
   }
   else if (act === 'export') { download(`${ED.key}-impots-${today()}.json`, JSON.stringify({ monBudgetImpots: 1, exporteLe: today(), impots: store() }, null, 1), 'application/json'); return; }
   else if (act === 'depenses') { depensesSheet(); return; }
+  else if (act === 'ou') { ouTrouver(a.dataset.impOu); return; }
   else if (act === 'print') { const d = cur(), r = C.calculer(entreeDe(d), an()); const pa = $('#printArea'); pa.innerHTML = `<div class="pr-head"><h1>Mes impôts · revenus ${an()}</h1></div><p class="pr-sub">Estimation : ${esc(r.soldeTexte)}. Une aide, pas un conseil fiscal : seul l’avis d’impôt fait foi.</p>${recapHTML(d, r, true)}`; setTimeout(() => window.print(), 250); return; }
   render();
 });
