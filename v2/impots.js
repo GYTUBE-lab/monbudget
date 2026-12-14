@@ -156,7 +156,7 @@ function docsList(d) {
 function etapes(d) {
   const profil = !!d.foyer?.situation && !naissanceManque(d);
   const docs = docsList(d), recus = docs.filter(x => d.docs?.[x.k]).length;
-  const r = d.revenus || {}, m = r.meuble || {};
+  const r = entreeDe(d).revenus, m = r.meuble || {};
   const montants = ['pensions1AS', 'pensions1BS', 'salaires1AJ', 'salaires1BJ', 'foncier4BE', 'dividendes2DC', 'interets2TR'].some(k => C.num(r[k]) > 0) || ['airbnb', 'booking', 'direct'].some(k => C.num(m[k]) > 0);
   return [
     { id: 'impprofil', n: 1, t: 'Mon profil', s: 'Âge, où j’habite, situation de famille, revenus et dépenses', done: profil, icon: 'user' },
@@ -270,10 +270,14 @@ const DEPENSES = [
     ['per', 'Versements sur un plan d’épargne retraite (PER)', 'Ils se retirent du revenu, dans la limite du plafond indiqué sur l’avis d’impôt.', ['charges', 'per6NS', 'per6NT', 'plafondPer1', 'plafondPer2']]]]
 ];
 const DEP_LISTE = DEPENSES.flatMap(([, l]) => l);
+/* Revenus : même règle. Un revenu décoché dans le profil n'est plus compté ; son montant reste enregistré. */
+const REVENUS_SIT = { retraite: ['pensions1AS', 'pensions1BS'], salaires: ['salaires1AJ', 'salaires1BJ', 'fraisReels1AK', 'fraisReels1BK', 'salPart1AA', 'salPart1BA'],
+  chomage: ['chomage1AP', 'chomage1BP'], rsa: ['rsa'], micro: ['micro'], meuble: ['meuble'], foncier: ['foncier4BE'], placements: ['dividendes2DC', 'interets2TR', 'option2OP', 'pfuDeja2CK'] };
 const entreeDe = d => {
-  const s = d.situations || {}, red = { ...(d.reductions || {}) }, ch = { ...(d.charges || {}) };
+  const s = d.situations || {}, red = { ...(d.reductions || {}) }, ch = { ...(d.charges || {}) }, rev = { ...(d.revenus || {}) };
   DEP_LISTE.forEach(([k, , , [bloc, ...champs]]) => { if (!s[k]) champs.forEach(c => { delete (bloc === 'charges' ? ch : red)[c]; }); });
-  return { foyer: d.foyer, revenus: d.revenus, charges: ch, reductions: red, pas: d.pas };
+  Object.entries(REVENUS_SIT).forEach(([k, champs]) => { if (!s[k]) champs.forEach(c => { delete rev[c]; }); });
+  return { foyer: d.foyer, revenus: rev, charges: ch, reductions: red, pas: d.pas };
 };
 function depensesSheet() {
   const d = cur(), s = d.situations || {}, enfants = C.num(d.foyer?.enfants) > 0;
@@ -298,11 +302,11 @@ PAGES.impcalc = function () {
   const d = cur(), s = d.situations || {}, couple = ['marie', 'pacse'].includes(d.foyer?.situation), m = d.revenus?.meuble || {};
   const r = C.calculer(entreeDe(d), an());
   const inconnu = s.meuble && (m.classe == null || m.classe === '');
-  const cmp = inconnu ? [true, false].map(c => C.calculer({ ...entreeDe(d), revenus: { ...d.revenus, meuble: { ...m, classe: c } } }, an())) : null;
+  const cmp = inconnu ? [true, false].map(c => C.calculer({ ...entreeDe(d), revenus: { ...entreeDe(d).revenus, meuble: { ...m, classe: c } } }, an())) : null;
   /* « Et si… ? » : le résultat sans une source de location (direct, Airbnb, Booking), pour décider de la garder */
   const sansSource = [['direct', 'Sans la location en direct', 'Le direct rapporte'], ['airbnb', 'Sans Airbnb', 'Airbnb rapporte'], ['booking', 'Sans Booking', 'Booking rapporte']]
     .filter(([k]) => s.meuble && C.num(m[k]) > 0)
-    .map(([k, titre, phrase]) => ({ k, titre, phrase, r: C.calculer({ ...entreeDe(d), revenus: { ...d.revenus, meuble: { ...m, [k]: 0 } } }, an()) }));
+    .map(([k, titre, phrase]) => ({ k, titre, phrase, r: C.calculer({ ...entreeDe(d), revenus: { ...entreeDe(d).revenus, meuble: { ...m, [k]: 0 } } }, an()) }));
   const e0 = entreeDe(d), plusDons = C.calculer({ ...e0, reductions: { ...e0.reductions, dons7UF: C.num(e0.reductions.dons7UF) + 200 } }, an());
   const lvl = { erreur: 'Erreur', attention: 'À vérifier', conseil: 'Piste', info: 'Info' };
   return top('Estimer mon impôt', 'impots') + `<main class="imp">${banner()}${noteNaissance(d)}
