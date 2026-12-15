@@ -77,7 +77,7 @@ function autoConfig(d) {
 }
 
 /* ---------- Données ---------- */
-const anneeDefaut = () => { const d = new Date(); return d.getMonth() < 6 ? d.getFullYear() - 1 : d.getFullYear(); };
+const anneeDefaut = () => new Date().getFullYear();   // l'appli sert surtout à suivre l'année en cours ; l'année passée reste au choix
 function store() {
   if (!state.impots || typeof state.impots !== 'object') state.impots = { v: 1, annees: {} };
   state.impots.annees ||= {};
@@ -115,6 +115,7 @@ function banner() {
   return '';
 }
 function field(path, label, opts = {}) {
+  const sh = suiviHint(path); if (sh) opts = { ...opts, hint: opts.hint ? `${opts.hint} ${sh}` : sh };
   const v = getP(cur(), path), changed = (ui.impDemo || ui.impSim) && String(v ?? '') !== String(getP(ref(), path) ?? '');
   const cls = changed ? ' imp-changed' : '';
   if (opts.type === 'check') return `<label class="imp-chk${cls}"><input type="checkbox" data-imp-f="${path}" ${v === true ? 'checked' : ''}><span>${label}${opts.hint ? `<span class="tiny" style="display:block">${opts.hint}</span>` : ''}</span></label>`;
@@ -171,7 +172,7 @@ function etapes(d) {
 
 /* ---------- Page : Mes impôts ---------- */
 PAGES.impots = function () {
-  autoConfig(saved());
+  autoConfig(saved()); suivreOperations();
   const d = cur(), st = etapes(d), done = st.filter(x => x.done).length, next = st.find(x => !x.done) || st[3];
   const prov = !C.PARAMS[an()];
   return top('Mes impôts') + `<main class="imp">${banner()}
@@ -283,6 +284,32 @@ function fromOperations() {
   }
   for (const k in tot) tot[k] = Math.round(tot[k] / 100);
   return tot;
+}
+
+/* ---------- Suivi de l'année en cours : revenus repris de Mon Budget depuis janvier ----------
+   À chaque ouverture, les revenus réguliers sont recalculés d'après les opérations de l'année.
+   Un montant modifié à la main n'est plus touché (d.manuel) ; un bouton permet d'y revenir.
+   La location n'est jamais reprise (Mon Budget garde le net, la déclaration demande le brut). */
+const SUIVI = { retraite: 'revenus.pensions1AS', salaire: 'revenus.salaires1AJ', cesu: 'revenus.salPart1AA', chomage: 'revenus.chomage1AP', rsa: 'revenus.rsa', micro: 'revenus.micro.ca', foncier: 'revenus.foncier4BE' };
+const SUIVI_PATHS = Object.values(SUIVI);
+const suiviActif = () => an() === new Date().getFullYear() && !ui.impDemo && !ui.impSim;
+function suivreOperations() {
+  if (!suiviActif()) return;
+  const d = saved(), t = fromOperations(); d.manuel ||= {}; d.autoVals ||= {}; let change = false;
+  for (const [nat, path] of Object.entries(SUIVI)) {
+    if (d.manuel[path]) continue;
+    const v = getP(d, path), last = d.autoVals[path], nv = t[nat] > 0 ? t[nat] : '';
+    if (v !== undefined && v !== null && v !== '' && String(v) !== String(last ?? '') && String(v) !== String(nv)) { d.manuel[path] = true; change = true; continue; }   // saisi avant le suivi : on le garde
+    if (String(v ?? '') !== String(nv)) { setP(d, path, nv); change = true; }
+    if (String(last ?? '') !== String(nv)) { d.autoVals[path] = nv; change = true; }
+  }
+  if (change) save();
+}
+function suiviHint(path) {
+  if (!SUIVI_PATHS.includes(path) || !suiviActif()) return '';
+  const d = saved(), nat = Object.keys(SUIVI).find(k => SUIVI[k] === path);
+  if (d.manuel?.[path]) { const t = fromOperations()[nat]; return `Montant saisi à la main.${t > 0 ? ` <button type="button" class="link" data-imp-act="resuivre" data-imp-path="${path}">Reprendre Mon Budget (${eur(t)})</button>` : ''}`; }
+  return `Repris de Mon Budget : opérations depuis le 1er janvier, mis à jour à chaque saisie.`;
 }
 
 /* ---------- Estimation en cours d'année : projection sur 12 mois (année en cours seulement) ----------
@@ -399,6 +426,7 @@ function resultCard(r, titre) {
   return `<section class="imp-res"><span>${titre}</span><b>${esc(r.soldeTexte)}</b><span>Impôt sur le revenu ${eurS(r.impotNet)}${r.ps ? ` · ${g('ps', 'prélèvements sociaux')} ${eur(r.ps)}` : ''} · ${g('tmi', 'taux marginal')} ${Math.round(r.tmi * 100)} %</span></section>`;
 }
 PAGES.impcalc = function () {
+  autoConfig(saved()); suivreOperations();
   const d = cur(), s = d.situations || {}, couple = ['marie', 'pacse'].includes(d.foyer?.situation), m = d.revenus?.meuble || {};
   const E = entreeCalc(d), mm = E.revenus.meuble || {}, proj = projActive(d);
   const r = C.calculer(E, an());
@@ -472,6 +500,7 @@ function recapHTML(d, r, forPrint) {
   return rows || '<p class="empty">Rien à reporter pour l’instant : remplissez les étapes précédentes.</p>';
 }
 PAGES.imprecap = function () {
+  suivreOperations();
   const d = cur(), r = C.calculer(entreeDe(d), an());
   return top('Ce que je recopie', 'impots') + `<main class="imp">${banner()}${noteNaissance(d)}${projActive(d) ? '<p class="imp-note warn">Ici, les cases reprennent les montants saisis, sans la projection sur l’année : à la déclaration, on recopie les montants réels.</p>' : ''}
     ${resultCard(r, `Estimation · revenus ${an()}`)}
@@ -525,6 +554,7 @@ document.addEventListener('click', e => {
   else if (act === 'export') { download(`${ED.key}-impots-${today()}.json`, JSON.stringify({ monBudgetImpots: 1, exporteLe: today(), impots: store() }, null, 1), 'application/json'); return; }
   else if (act === 'depenses') { depensesSheet(); return; }
   else if (act === 'ou') { ouTrouver(a.dataset.impOu); return; }
+  else if (act === 'resuivre') { const d = saved(); if (d.manuel) delete d.manuel[a.dataset.impPath]; if (d.autoVals) delete d.autoVals[a.dataset.impPath]; setP(d, a.dataset.impPath, ''); save(); suivreOperations(); }
   else if (act === 'proj-n1') { const d = cur(); d.projection ||= {}; d.projection.prevu = Math.round(C.num(d.revenus?.meuble?.recettesN1) * (12 - projMois(d)) / 12); persist(); }
   else if (act === 'print') { const d = cur(), r = C.calculer(entreeDe(d), an()); const pa = $('#printArea'); pa.innerHTML = `<div class="pr-head"><h1>Mes impôts · revenus ${an()}</h1></div><p class="pr-sub">Estimation : ${esc(r.soldeTexte)}. Une aide, pas un conseil fiscal : seul l’avis d’impôt fait foi.</p>${recapHTML(d, r, true)}`; setTimeout(() => window.print(), 250); return; }
   render();
@@ -543,6 +573,7 @@ document.addEventListener('change', e => {
   else if (el.dataset.impKind === 'bool') v = el.value === '' ? null : el.value === 'true';
   else v = el.value.trim();
   setP(cur(), path, v);
+  if (SUIVI_PATHS.includes(path) && suiviActif()) { const d = saved(); d.manuel ||= {}; d.manuel[path] = true; }
   persist(); render();
 });
 document.addEventListener('input', e => { if (e.target.matches('[data-imp-gq]')) { ui.impGlossQ = e.target.value; const pos = e.target.selectionStart; render(); const i = document.querySelector('[data-imp-gq]'); if (i) { i.focus(); i.setSelectionRange(pos, pos); } } });
