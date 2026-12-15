@@ -82,29 +82,71 @@ function zonesAuto(items, type) {
     return { x: x + it.width * d - g, y: it.transform[5] - M - 1, w: it.width * (f - d) + g + M, h: h + 2 * M + 1 }; };
   const s = it => it.str.trim();
   if (type === 'booking') {
-    const ent = {};
-    for (const it of items) {
-      const t = s(it), cx = it.transform[4] + it.width / 2;
-      if (['Devise', 'Montant', 'Taxe de séjour', 'Commission', 'Net'].includes(t)) ent[t] = { cx, y: it.transform[5] };
-      if (t === 'service de') ent.Frais = { cx, y: it.transform[5] };
-    }
-    if (ent.Montant) {
-      const cols = Object.entries(ent), cacher = new Set(['Montant', 'Commission', 'Frais', 'Net']);
-      for (const it of items) {
-        if (it.transform[5] >= ent.Montant.y - 2 || !RE_MONTANT.test(it.str)) continue;
-        const cx = it.transform[4] + it.width / 2;
-        const [nom] = cols.reduce((a, c) => Math.abs(c[1].cx - cx) < Math.abs(a[1].cx - cx) ? c : a);
-        if (cacher.has(nom)) zones.push(boite(it));
+    /* Relevé du paiement : les titres de colonnes peuvent tenir sur 2 ou 3 lignes (« Frais de / service de / paiement »).
+       On regroupe les morceaux de titre par colonne, puis tout ce qui est dessous, jusqu'à « Montant total », est masqué
+       dans les colonnes : numéro de réservation, nom du client, montant brut, commission, frais, montant net.
+       Restent visibles : type, dates, prestataire, devise et taxe de séjour. */
+    const taxe = items.find(it => /^Taxe de s[ée]jour$/i.test(s(it)));
+    if (taxe) {
+      const yH = taxe.transform[5], ht = taxe.height || 8;
+      const tete = items.filter(it => it.transform[5] > yH - ht * 0.6 && it.transform[5] < yH + ht * 4.5);
+      const cols = [];
+      for (const it of tete.sort((a, b) => b.transform[5] - a.transform[5])) {
+        const x0 = it.transform[4], x1 = x0 + it.width;
+        const c = cols.find(c => x0 < c.x1 + 2 && x1 > c.x0 - 2 && Math.abs(c.cx - (x0 + x1) / 2) < 45);
+        if (c) { c.x0 = Math.min(c.x0, x0); c.x1 = Math.max(c.x1, x1); c.cx = (c.x0 + c.x1) / 2; c.t += ' ' + s(it); }
+        else cols.push({ x0, x1, cx: (x0 + x1) / 2, t: s(it) });
+      }
+      const cache = t => /num[ée]ro|r[ée]servation|nom|client|brut|^montant$|net|commission|frais|service/i.test(t) && !/taxe|prestataire|devise/i.test(t);
+      cols.sort((a, b) => a.cx - b.cx);
+      const bas = Math.min(yH, ...tete.map(it => it.transform[5]));
+      const total = items.find(it => /^Montant total/i.test(s(it)));
+      const fin = total ? total.transform[5] - (total.height || 8) : -Infinity;
+      if (cols.some(c => cache(c.t))) {
+        for (const it of items) {
+          const y = it.transform[5];
+          if (y >= bas - 2 || y < fin || !s(it)) continue;
+          if (/^(Totaux|Montant total)/i.test(s(it))) continue;
+          // un morceau de texte peut déborder sur la colonne voisine (« Nom Prénom Booking.com B.V. ») : on ne masque que la partie dans une colonne cachée
+          const ix0 = it.transform[4], ix1 = ix0 + it.width;
+          cols.forEach((c, k) => {
+            if (!cache(c.t)) return;
+            const r0 = k ? c.x0 - 3 : -Infinity, r1 = k < cols.length - 1 ? cols[k + 1].x0 - 3 : Infinity;
+            const a0 = Math.max(ix0, r0), a1 = Math.min(ix1, r1);
+            if (a1 - a0 < Math.min(3, it.width / 2)) return;
+            const z = boite(it, (a0 - ix0) / (it.width || 1), (a1 - ix0) / (it.width || 1));
+            if (a0 <= ix0) { z.x -= 2; z.w += 2; } if (a1 >= ix1) z.w += 2; z.y -= 2; z.h += 4; zones.push(z);
+          });
+        }
       }
     }
-    const cb = items.find(it => s(it) === 'Coordonnées bancaires'), iban = items.find(it => s(it) === 'IBAN');
+    if (!zones.length) {     // ancienne présentation (titres sur une ligne)
+      const ent = {};
+      for (const it of items) {
+        const t = s(it), cx = it.transform[4] + it.width / 2;
+        if (['Devise', 'Montant', 'Taxe de séjour', 'Commission', 'Net'].includes(t)) ent[t] = { cx, y: it.transform[5] };
+        if (t === 'service de') ent.Frais = { cx, y: it.transform[5] };
+      }
+      if (ent.Montant) {
+        const cols = Object.entries(ent), cacher = new Set(['Montant', 'Commission', 'Frais', 'Net']);
+        for (const it of items) {
+          if (it.transform[5] >= ent.Montant.y - 2 || !RE_MONTANT.test(it.str)) continue;
+          const cx = it.transform[4] + it.width / 2;
+          const [nom] = cols.reduce((a, c) => Math.abs(c[1].cx - cx) < Math.abs(a[1].cx - cx) ? c : a);
+          if (cacher.has(nom)) zones.push(boite(it));
+        }
+      }
+    }
+    // coordonnées bancaires (cadre « Coordonnées bancaires / IBAN », ou toute ligne avec un IBAN ou un BIC)
+    const cb = items.find(it => /^Coordonn[ée]es bancaires/i.test(s(it))), iban = items.find(it => /^IBAN\b/.test(s(it)));
     if (iban) {
       const yb = iban.transform[5];
       const ligne = items.filter(it => Math.abs(it.transform[5] - yb) < 2 || (cb && it === cb));
       const x0 = Math.min(...ligne.map(it => it.transform[4])), x1 = Math.max(...ligne.map(it => it.transform[4] + it.width));
-      const y1 = Math.max(...ligne.map(it => it.transform[5] + (it.height || 7)));
-      zones.push({ x: x0 - 6, y: yb - 6, w: x1 - x0 + 12, h: y1 - yb + 12 });
+      const y0 = Math.min(...ligne.map(it => it.transform[5])), y1 = Math.max(...ligne.map(it => it.transform[5] + (it.height || 7)));
+      zones.push({ x: x0 - 6, y: y0 - 6, w: x1 - x0 + 12, h: y1 - y0 + 12 });
     }
+    for (const it of items) if (it !== iban && /\b(IBAN|BIC|SWIFT)\b|\b[A-Z]{2}\d{2}(\s?[A-Z0-9]{4}){3,}/.test(s(it))) zones.push(boite(it));
   }
   if (type === 'airbnb') {
     const cands = items.filter(it => /Taxes revers[ée]es par Airbnb$/.test(s(it)));
