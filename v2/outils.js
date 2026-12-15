@@ -37,25 +37,29 @@ const store = () => (state.outils ||= {});
 const hasBung = () => typeof hasBungalow === 'function' && hasBungalow();
 
 /* ---------- Page d'accueil des outils ---------- */
+/* Tuiles de couleur (mêmes couleurs que la fenêtre « Ajouter »), 2 par ligne ; « large » = toute la largeur */
+const tuile = (go, icon, t, s, bg, sh, { soon = false, large = false, page = false } = {}) => soon
+  ? `<div class="out-tuile soon${large ? ' large' : ''}" style="background:${bg};box-shadow:0 4px 0 ${sh}" aria-disabled="true"><span class="out-ti">${svg(icon, 20, '#fff')}</span><b>${t}</b><span class="out-ts">${s}</span><span class="out-bientot">Bientôt</span></div>`
+  : `<button type="button" class="out-tuile${large ? ' large' : ''}" ${page ? `data-act="page" data-page="${go}"` : `data-out-go="${go}"`} style="background:${bg};box-shadow:0 4px 0 ${sh}"><span class="out-ti">${svg(icon, 20, '#fff')}</span><b>${t}</b><span class="out-ts">${s}</span></button>`;
 PAGES.outils = function () {
   return top('Documents et outils') + `<main class="out">
     <p class="out-lock">${svg('lock', 18)}<span>Tout se fait sur cet appareil : vos relevés, PDF et CSV ne sont envoyés nulle part.</span></p>
-    <div class="sec">Pour tous</div>
-    <section class="card list">
-      ${row('outmasque', 'mask', 'Masquer un PDF', 'Cacher montants, IBAN, nom…')}
-      ${row('', 'table', 'Masquer un CSV', 'Vider des colonnes', true)}
-      ${row('', 'bank', 'Extraire des opérations', 'Relevé copié, vers l’import', true)}
-      <button class="row-item" data-act="page" data-page="impots"><span class="ico">${svg('sum', 20)}</span><span class="grow"><span class="t" style="display:block">Mes impôts</span><span class="s" style="display:block">Profil, impôt estimé, ce que je recopie</span></span>${svg('r', 18)}</button>
-    </section>
+    <div class="sec">Mes impôts et mes documents</div>
+    <div class="out-grille">
+      ${tuile('impots', 'sum', 'Mes impôts', 'Impôt estimé, ce que je recopie', '#80682F', '#57461C', { page: true })}
+      ${tuile('outmasque', 'mask', 'Masquer un PDF', 'Montants, IBAN, nom…', '#5B3F8C', '#3A2660')}
+      ${tuile('', 'table', 'Masquer un CSV', 'Vider des colonnes', '#3A5E7A', '#233E54', { soon: true })}
+      ${tuile('', 'bank', 'Extraire des opérations', 'Relevé bancaire, vers l’import', '#466B67', '#2C4744', { soon: true })}
+    </div>
     ${hasBung() ? `<div class="sec">Bungalow</div>
-    <section class="card list">
-      ${row('outmairie', 'print', 'Relevés pour la mairie', 'Booking, Airbnb : prêts à imprimer')}
-      ${row('outrecap', 'doc', 'Récapitulatif des relevés', 'Séjours, net, taxe de l’année')}
-      ${row('outfact', 'receipt', 'Factures', 'Direct, Booking, Airbnb · registre')}
-      ${row('', 'pen', 'Contrat de location', 'Pour les séjours en direct', true)}
-      ${row('', 'book', 'Livre des recettes et taxe de séjour', 'Registre, taxe à reverser', true)}
-    </section>` : ''}
-    <p class="tiny out-foot">Les outils marqués « Bientôt » arrivent un par un. Le récapitulatif et les factures sont gardés avec vos données, dans votre Google Drive privé.</p>
+    <div class="out-grille">
+      ${tuile('outmairie', 'print', 'Relevés pour la mairie', 'Masqués, prêts à imprimer', '#44735A', '#2A4D3A')}
+      ${tuile('outrecap', 'doc', 'Récapitulatif des relevés', 'Séjours, net, taxe', '#55547A', '#373654')}
+      ${tuile('outfact', 'receipt', 'Factures', 'Direct, Booking, Airbnb', '#8A4B32', '#5E2F1D')}
+      ${tuile('', 'pen', 'Contrat de location', 'Séjours en direct', '#76475F', '#502E40', { soon: true })}
+      ${tuile('', 'book', 'Livre des recettes et taxe de séjour', 'Registre, taxe à reverser', '#6B4C4C', '#463030', { soon: true, large: true })}
+    </div>` : ''}
+    <p class="tiny out-foot">Les tuiles pâlies « Bientôt » arrivent une par une. Le récapitulatif et les factures sont gardés avec vos données, dans votre Google Drive privé.</p>
   </main>`;
 };
 
@@ -682,7 +686,7 @@ document.addEventListener('drop', e => {
 
 const css = `
 .out-lock{display:flex;gap:8px;align-items:flex-start;margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--teal-l);color:var(--ink);font-size:14px;line-height:1.4;font-weight:500}.out-lock svg{flex:none;color:var(--teal);margin-top:1px}
-.out .row-item .ico{color:var(--teal)}.out-soon{opacity:.62}.out-tag{flex:none;font-size:12px;font-weight:700;padding:3px 8px;border-radius:99px;background:var(--teal-l);color:var(--teal)}
+.out .row-item .ico{color:var(--teal)}.out-grille{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:6px}.out-tuile{position:relative;min-height:116px;border:0;border-radius:16px;padding:12px;color:#fff;text-align:left;font:inherit;display:flex;flex-direction:column;align-items:flex-start;gap:5px;cursor:pointer}.out-tuile:active{transform:translateY(2px)}.out-tuile.large{grid-column:1/3;min-height:84px}.out-tuile.soon{opacity:.55;cursor:default}.out-ti{width:36px;height:36px;border-radius:10px;background:rgba(255,255,255,.18);display:grid;place-items:center}.out-tuile b{font-family:Outfit,sans-serif;font-size:15.5px;line-height:1.2;color:#fff}.out-ts{font-size:12.5px;line-height:1.3;opacity:.95;color:#fff}.out-bientot{position:absolute;top:10px;right:10px;font-size:11px;font-weight:700;padding:2px 7px;border-radius:99px;background:rgba(255,255,255,.25);color:#fff}.out-soon{opacity:.62}.out-tag{flex:none;font-size:12px;font-weight:700;padding:3px 8px;border-radius:99px;background:var(--teal-l);color:var(--teal)}
 .out .tiny{color:var(--ink)!important;font-size:13.5px;line-height:1.4;font-weight:500}.out-foot{margin:10px 4px}.out-txt{margin:0;font-size:14.5px;color:var(--ink)}.out-ol{margin:6px 0 0;padding-left:20px;font-size:14.5px;line-height:1.5;color:var(--ink)}
 .out-drop{display:flex;flex-direction:column;align-items:center;gap:6px;padding:28px 16px;margin:0 0 12px;border:2px dashed var(--teal);border-radius:16px;background:var(--card,#fff);color:var(--teal);text-align:center;cursor:pointer}.out-drop b{color:var(--ink);font-size:16px}.out-drop.over{background:var(--teal-l)}
 .out-head{display:flex;flex-direction:column;gap:2px}.out-head b{color:var(--ink)}.out-etat{color:var(--teal)!important}
