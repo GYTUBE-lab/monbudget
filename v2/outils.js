@@ -50,12 +50,12 @@ PAGES.outils = function () {
     ${hasBung() ? `<div class="sec">Bungalow</div>
     <section class="card list">
       ${row('outmairie', 'print', 'Relevés pour la mairie', 'Booking, Airbnb : prêts à imprimer')}
-      ${row('', 'doc', 'Récapitulatif des relevés', 'Séjours et taxe de l’année', true)}
+      ${row('outrecap', 'doc', 'Récapitulatif des relevés', 'Séjours, net, taxe de l’année')}
       ${row('', 'receipt', 'Factures', 'Séjours en direct, registre', true)}
       ${row('', 'pen', 'Contrat de location', 'Pour les séjours en direct', true)}
       ${row('', 'book', 'Livre des recettes et taxe de séjour', 'Registre, taxe à reverser', true)}
     </section>` : ''}
-    <p class="tiny out-foot">Les outils marqués « Bientôt » arrivent un par un. Les factures et le récapitulatif seront gardés avec vos données, dans votre Google Drive privé.</p>
+    <p class="tiny out-foot">Les outils marqués « Bientôt » arrivent un par un. Le récapitulatif et les factures sont gardés avec vos données, dans votre Google Drive privé.</p>
   </main>`;
 };
 
@@ -566,6 +566,7 @@ async function genererPdf() {
   sortie.setTitle(M.nom + ' (masqué)'); sortie.setProducer('Mon Budget'); sortie.setCreator('Mon Budget');
   return await sortie.save();
 }
+window.__chargerPdf = () => chargerLibs();
 window.__outils = { M, genererPdf, zonesAuto, ouvrir, ouvrirPlusieurs: (...a) => ouvrirPlusieurs(...a), ajuster };   // pour les essais automatiques
 
 async function imprimer() {

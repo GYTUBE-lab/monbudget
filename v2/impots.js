@@ -100,6 +100,17 @@ function nouvelleAnnee(s, k) {
 }
 function saved() { const s = store(); const k = String(an()); if (!s.annees[k]) s.annees[k] = nouvelleAnnee(s, k); const y = s.annees[k]; for (const [kk, v] of Object.entries(blankAnnee())) if (!y[kk] || typeof y[kk] !== 'object') y[kk] = v; y.revenus.meuble ||= {}; return y; }
 const clone = o => JSON.parse(JSON.stringify(o || {}));
+/* Pour le récapitulatif des relevés : lire et reporter les recettes brutes Airbnb / Booking d'une année (après confirmation) */
+window.ImpotsAPI = {
+  meuble(k) { const y = state.impots?.annees?.[String(k)]; return { airbnb: y?.revenus?.meuble?.airbnb ?? '', booking: y?.revenus?.meuble?.booking ?? '' }; },
+  reporter(k, vals) {
+    const s = store(); k = String(k); if (!s.annees[k]) s.annees[k] = nouvelleAnnee(s, k);
+    const y = s.annees[k]; for (const [kk, v] of Object.entries(blankAnnee())) if (!y[kk] || typeof y[kk] !== 'object') y[kk] = v;
+    y.revenus.meuble ||= {}; y.situations ||= {};
+    for (const [p, v] of Object.entries(vals)) if (v != null) y.revenus.meuble[p] = Math.round(v * 100) / 100;
+    y.situations.meuble = true; save();
+  }
+};
 function cur() {                                   // ce qui est affiché et modifié
   if (ui.impDemo) return ui.impDemoData ||= clone(INITIAL_IMPOTS_DATA);
   if (ui.impSim) return ui.impSimData ||= clone(saved());
