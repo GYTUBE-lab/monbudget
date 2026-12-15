@@ -35,9 +35,10 @@ const moisDe = s => s.arrivee.slice(0, 7);
 async function textePdf(file) {
   const { pdfjs } = await window.__chargerPdf();
   const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-  const lignes = [];
+  const lignes = []; textePdf.pages = [];
   for (let p = 1; p <= pdf.numPages; p++) {
     const items = (await (await pdf.getPage(p)).getTextContent()).items.filter(i => i.str.trim());
+    textePdf.pages.push(items.map(it => ({ s: it.str.trim(), x: it.transform[4], y: it.transform[5], w: it.width, h: it.height || Math.abs(it.transform[3]) || 8 })));
     const g = [];
     for (const it of items) { const y = it.transform[5]; let l = g.find(l => Math.abs(l.y - y) < 3); if (!l) { l = { y, m: [] }; g.push(l); } l.m.push({ x: it.transform[4], s: it.str.trim() }); }
     g.sort((a, b) => b.y - a.y).forEach(l => lignes.push(l.m.sort((a, b) => a.x - b.x).map(m => m.s).join(' ')));
@@ -115,6 +116,60 @@ function lireBookingX(txt, source) {
   return { sejours: out, controle: totaux ? { attendu: r2(attendu), lu: r2(out.reduce((a, s) => a + s.net, 0)) } : null };
 }
 
+/* Même page, lue par colonnes (comme le masquage) : chaque case est rangée sous le titre de sa colonne,
+   même si les textes d'une ligne ne sont pas exactement à la même hauteur (nom sur deux lignes, cellules centrées). */
+function lireBookingXCol(pages, source) {
+  const TITRE = /^(type|num[ée]ro( de)?|r[ée]servation|nom( du)?( client)?|client|arriv[ée]e|d[ée]part|montant|taxe( de)?( s[ée]jour)?|s[ée]jour|commission|frais( de)?|service( de)?( paiement)?|paiement|net)\W*$/i;
+  const reDate = new RegExp('^' + RD + '$'), reDateIn = new RegExp(RD);
+  const MT = /(-?)\s*€\s*(-?[\d\s.  ]*\d,\d\d)|(-?[\d\s.  ]*\d,\d\d)\s*€/;
+  const val = t => { const m = String(t).match(MT); return m ? (m[2] != null ? (m[1] ? -1 : 1) * num(m[2]) : num(m[3])) : null; };
+  const out = []; let attendu = 0, totaux = 0; const diag = { titres: [], dates: 0 };
+  for (const items of pages) {
+    const com = items.find(it => /^Commission\b/i.test(it.s)); if (!com) continue;
+    const tete = items.filter(it => it.y > com.y - com.h * 2.5 && it.y < com.y + com.h * 4.5 && TITRE.test(it.s));
+    const cols = [];
+    for (const it of [...tete].sort((a, b) => b.y - a.y)) {
+      const x0 = it.x, x1 = it.x + it.w, c = cols.find(c => x0 < c.x1 + 2 && x1 > c.x0 - 2 && Math.abs(c.cx - (x0 + x1) / 2) < 45);
+      if (c) { c.x0 = Math.min(c.x0, x0); c.x1 = Math.max(c.x1, x1); c.cx = (c.x0 + c.x1) / 2; c.t += ' ' + it.s; }
+      else cols.push({ x0, x1, cx: (x0 + x1) / 2, t: it.s });
+    }
+    cols.sort((a, b) => a.cx - b.cx);
+    const role = c => /num[ée]ro|r[ée]servation/i.test(c.t) && !/type/i.test(c.t) ? 'ref' : /^type$/i.test(c.t) ? 'type' : /nom|client/i.test(c.t) ? 'client'
+      : /arriv/i.test(c.t) ? 'arr' : /d[ée]part/i.test(c.t) ? 'dep' : /taxe|s[ée]jour/i.test(c.t) ? 'taxe' : /commission/i.test(c.t) ? 'com'
+      : /frais|service/i.test(c.t) ? 'frais' : /montant/i.test(c.t) ? 'montant' : /\bnet\b/i.test(c.t) ? 'net' : '';
+    cols.forEach(c => { c.r = role(c); }); diag.titres = cols.map(c => c.t + (c.r ? '' : ' (?)'));
+    const cA = cols.find(c => c.r === 'arr'); if (!cA) continue;
+    const bornes = cols.slice(1).map((c, k) => (cols[k].x1 + c.x0) / 2);
+    const colDe = it => { const cx = it.x + it.w / 2; let k = 0; while (k < bornes.length && cx > bornes[k]) k++; return cols[k]; };
+    const bas = Math.min(...tete.map(it => it.y)) - 1;
+    const tots = items.filter(it => /^Totau/i.test(it.s) && it.y < bas).map(it => it.y);
+    // versements (« En cours », « Payé »…) : leur date est la 1re date de leur ligne
+    const vers = items.filter(it => /^(En cours|Pay[ée]|Envoy[ée]|Programm[ée])/i.test(it.s)).map(st => {
+      const d = items.filter(o => Math.abs(o.y - st.y) < 4 && o.x < st.x && reDateIn.test(o.s)).sort((a, b) => a.x - b.x)[0];
+      const m = d && d.s.match(reDateIn); return { y: st.y, date: m ? iso(m[1], m[2], m[3]) : null }; });
+    // une réservation = une date dans la colonne Arrivée, sous les titres et avant la ligne « Totaux »
+    const ancres = items.filter(it => it.y < bas && colDe(it) === cA && reDate.test(it.s) && !tots.some(t => it.y < t + 2 && it.y > t - 2)).sort((a, b) => b.y - a.y);
+    diag.dates += ancres.length;
+    ancres.forEach((a, k) => {
+      const haut = k ? (ancres[k - 1].y + a.y) / 2 : bas, tot = tots.filter(t => t < a.y).sort((x, y) => y - x)[0];
+      const basR = k < ancres.length - 1 ? Math.max((ancres[k + 1].y + a.y) / 2, tot ?? -Infinity) : (tot ?? a.y - 3 * a.h) + 2;
+      const cases = {};
+      for (const it of items.filter(it => it.y <= haut && it.y > basR).sort((p, q) => q.y - p.y || p.x - q.x)) { const c = colDe(it); if (c?.r) (cases[c.r] ||= []).push(it.s); }
+      const t = r => (cases[r] || []).join(' ').trim();
+      const da = t('arr').match(reDateIn), dd = t('dep').match(reDateIn); if (!da || !dd) return;
+      const montant = val(t('montant')), net = val(t('net')); if (montant == null || net == null) return;
+      const taxe = Math.abs(val(t('taxe')) || 0), com = Math.abs(val(t('com')) || 0), frais = Math.abs(val(t('frais')) || 0), signe = montant < 0 ? -1 : 1;
+      const arr = iso(da[1], da[2], da[3]), dep = iso(dd[1], dd[2], dd[3]), typ = t('type') || 'Réservation';
+      const v = vers.filter(v => v.y > a.y).sort((p, q) => p.y - q.y)[0];
+      out.push({ plateforme: 'Booking', reference: (t('ref').match(/\d{6,}/) || [''])[0] || ('versement ' + arr), type: typ, client: t('client'), arrivee: arr, depart: dep,
+        nuits: /R[ée]servation/i.test(typ) ? jours(arr, dep) : 0, brut: r2(montant - signe * taxe), taxe: signe * taxe, frais: signe * r2(com + frais), ajust: 0, net, paiement: v?.date || null, source });
+    });
+    const cN = cols.find(c => c.r === 'net');
+    for (const ty of tots) { const it = items.filter(it => Math.abs(it.y - ty) < 3 && colDe(it) === cN && val(it.s) != null).sort((a, b) => b.x - a.x)[0]; if (it) { attendu += val(it.s); totaux++; } }
+  }
+  return { sejours: out, diag, controle: totaux ? { attendu: r2(attendu), lu: r2(out.reduce((a, s) => a + s.net, 0)) } : null };
+}
+
 async function ajouter(files) {
   files = [...files].filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
   if (!files.length) { toast('Choisissez des relevés PDF.'); return; }
@@ -127,8 +182,8 @@ async function ajouter(files) {
       let res = null, type = '';
       if (/Booking\.com/.test(txt) && /Relev[ée] du paiement/.test(txt)) { res = lireBooking(txt, f.name); type = 'Booking'; }
       else if (/Airbnb/.test(txt) && /Rapport de revenus/.test(txt)) { res = lireAirbnb(txt, f.name); type = 'Airbnb'; }
-      else if (/Informations de versement/.test(txt) && /Nom du client/.test(txt) && /Commission/.test(txt)) { res = lireBookingX(txt, f.name); type = 'Booking (extranet)'; }
-      if (!res || !res.sejours.length) { F.msgs.push({ ok: false, t: res ? `${f.name} : aucune réservation lisible. Si c’est une copie masquée, choisissez la version d’origine.` : `${f.name} : pas un relevé Booking, une page de versement Booking ni un rapport Airbnb.` }); continue; }
+      else if (/Informations de versement/.test(txt) && /Nom du client/.test(txt) && /Commission/.test(txt)) { res = lireBookingXCol(textePdf.pages, f.name); const diag = res.diag; if (!res.sejours.length) { res = lireBookingX(txt, f.name); res.diag = diag; } type = 'Booking (extranet)'; }
+      if (!res || !res.sejours.length) { F.msgs.push({ ok: false, t: res ? `${f.name} : aucune réservation lisible. Si c’est une copie masquée, choisissez la version d’origine.` + (res.diag ? ` (pour le dépannage : colonnes vues « ${res.diag.titres.join(' | ') || 'aucune'} », dates d’arrivée trouvées : ${res.diag.dates})` : '') : `${f.name} : pas un relevé Booking, une page de versement Booking ni un rapport Airbnb.` }); continue; }
       let nouv = 0;
       for (const s of res.sejours) { const k = cle(s), j = r.sejours.findIndex(x => cle(x) === k); if (j < 0) { r.sejours.push(s); nouv++; } }
       const ecart = res.controle && Math.abs(res.controle.attendu - res.controle.lu) > 0.02;
@@ -303,7 +358,7 @@ document.addEventListener('change', async e => {
 document.addEventListener('dragover', e => { const d = e.target.closest?.('[data-rc-drop]'); if (d) { e.preventDefault(); d.classList.add('over'); } });
 document.addEventListener('dragleave', e => e.target.closest?.('[data-rc-drop]')?.classList.remove('over'));
 document.addEventListener('drop', e => { const d = e.target.closest?.('[data-rc-drop]'); if (!d) return; e.preventDefault(); d.classList.remove('over'); ajouter(e.dataTransfer.files); });
-window.__recap = { lireBookingX, lireBooking, lireAirbnb, lireCsv, csvTout, ajouter, F };
+window.__recap = { lireBookingXCol, lireBookingX, lireBooking, lireAirbnb, lireCsv, csvTout, ajouter, F };
 
 const css = `
 .rc-depot{display:flex;flex-direction:column;gap:10px}.rc-depot .out-drop{margin:0}.rc-etat{margin:0;padding:9px 12px;border-radius:12px;background:#DFF1EA;color:var(--ink);font-size:14px}
