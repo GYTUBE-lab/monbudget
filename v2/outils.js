@@ -200,7 +200,100 @@ const NOMS_TYPE = { bookingx: 'Versement Booking (extranet)', booking: 'Relevé 
 const NOMS_MODELE = { bookingx: 'pages de versement Booking', booking: 'relevés Booking', airbnb: 'rapports Airbnb', autre: 'ce type de document' };
 const modeles = () => (store().modeles ||= {});
 
-function vider() { M.doc?.destroy?.(); Object.assign(M, { zoom: 1, sel: null, doc: null, nom: '', type: 'autre', pages: [], zones: [], hist: [], dessin: false, etat: '', work: null }); }
+const VIDE = () => ({ zoom: 1, sel: null, doc: null, nom: '', type: 'autre', pages: [], zones: [], hist: [], dessin: false, etat: '', work: null, vu: false });
+const DOC_KEYS = Object.keys(VIDE()).filter(k => k !== 'dessin');
+const snap = () => Object.fromEntries(DOC_KEYS.map(k => [k, M[k]]));
+const charger = o => Object.assign(M, VIDE(), o);
+/* Lot : plusieurs PDF ouverts ensemble. M contient le document affiché ; les autres attendent dans M.lot. */
+M.lot = []; M.cur = -1; M.vue = 'doc';
+const sync = () => { if (M.lot.length && M.cur >= 0 && M.vue === 'doc') M.lot[M.cur] = snap(); };
+async function avecDoc(i, fn) {   // travailler sur le document i du lot, puis revenir au document affiché
+  sync(); const garde = snap();
+  charger(M.lot[i]); try { return await fn(); } finally { M.lot[i] = snap(); charger(garde); }
+}
+function vider() {
+  for (const d of M.lot) if (d.doc !== M.doc) d.doc?.destroy?.();
+  M.doc?.destroy?.(); charger({}); M.lot = []; M.cur = -1; M.vue = 'doc';
+}
+
+/* ---------- Lot : la liste ---------- */
+const ICO_OK = '<path d="M5 12l5 5L20 7"/>', ICO_VOIR = '<path d="M12 8v5M12 17h.01"/><circle cx="12" cy="12" r="9"/>';
+function vueLot(mairie) {
+  sync();
+  const n = M.lot.length, rec = M.lot.filter(d => d.type !== 'autre').length, aVoir = M.lot.filter(d => !d.zones.length && !d.vu).length;
+  const pages = M.lot.reduce((a, d) => a + d.pages.length, 0);
+  return `<section class="card out-head"><div><b>${n} PDF dans le lot</b> · ${pages} page${pages > 1 ? 's' : ''}</div>
+      <span class="tiny">${rec} reconnu${rec > 1 ? 's' : ''} et masqué${rec > 1 ? 's' : ''} tout seul${rec > 1 ? 's' : ''}${aVoir ? ` · <b>${aVoir} à vérifier</b>` : ''}</span></section>
+    <label class="out-drop out-drop-s" data-out-drop><input type="file" accept="application/pdf,.pdf" multiple data-out-file data-out-ajout hidden><b>Ajouter d’autres PDF</b></label>
+    <div class="sec">Les documents du lot</div>
+    <section class="card list">${M.lot.map((d, i) => {
+      const ok = d.zones.length > 0 || d.vu, z = d.zones.length;
+      return `<button class="row-item" data-out-act="voir" data-out-i="${i}"><span class="ico ${ok ? 'out-ok' : 'out-warn'}">${ok ? `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${ICO_OK}</svg>` : `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${ICO_VOIR}</svg>`}</span>
+        <span class="grow"><span class="t" style="display:block">${escH(d.nom)}</span><span class="s" style="display:block">${d.vu ? 'Vérifié' : ok ? 'Prêt' : 'À vérifier'} · ${({ booking: 'Booking', bookingx: 'Booking extranet', airbnb: 'Airbnb', autre: 'non reconnu' })[d.type]} · ${z} zone${z > 1 ? 's' : ''}</span></span>
+        <span class="out-voir">Vérifier</span>${svg('r', 18)}</button>`; }).join('')}</section>
+    <p class="tiny out-aide">Touchez « Vérifier » pour voir l’aperçu d’un document, ajouter ou enlever des zones. Les zones mémorisées pour chaque type sont aussi appliquées.</p>
+    <div class="out-acts">
+      <button type="button" class="btn full" data-out-act="lot-imprimer" ${M.occupe ? 'disabled' : ''}>${svg('print', 18, '#fff')} ${mairie ? 'Tout imprimer pour la mairie' : 'Tout imprimer'}</button>
+      <button type="button" class="btn ghost full" data-out-act="lot-un" ${M.occupe ? 'disabled' : ''}>${svg('save', 18)} Enregistrer un seul PDF (tous les documents)</button>
+      <button type="button" class="btn ghost full" data-out-act="lot-chaque" ${M.occupe ? 'disabled' : ''}>${svg('save', 18)} Enregistrer chaque PDF masqué</button>
+      ${mairie ? `<button type="button" class="btn ghost full" data-out-act="portail">${svg('link', 18)} Portail de la mairie</button>` : ''}
+    </div>
+    <p class="tiny out-aide">${window.showDirectoryPicker ? 'Pour « chaque PDF », vous choisissez un dossier une fois : chaque fichier y est enregistré sous son nom, suivi de « _masque ».' : 'Pour « chaque PDF », les fichiers arrivent un par un dans vos téléchargements, sous leur nom suivi de « _masque ».'}</p>
+    <section class="card list"><button class="row-item" data-out-act="fermer"><span class="grow"><span class="t" style="display:block">Vider le lot</span><span class="s" style="display:block">Ferme tous les documents (les originaux ne sont pas touchés)</span></span>${svg('r', 18)}</button></section>`;
+}
+const aujourdhui = () => new Date().toISOString().slice(0, 10);
+const telecharger = (data, nom) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type: 'application/pdf' })); a.download = nom; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+async function lotImprimer() {
+  const pa = document.getElementById('printArea'); pa.innerHTML = '';
+  let st = document.getElementById('out-print'); if (!st) { st = document.createElement('style'); st.id = 'out-print'; document.head.append(st); }
+  st.textContent = '@media print{@page{margin:0}@page por{size:A4 portrait;margin:0}@page pay{size:A4 landscape;margin:0}#printArea img.out-pr{display:block;width:100%;height:auto;break-after:page}#printArea img.out-pr.por{page:por}#printArea img.out-pr.pay{page:pay}#printArea img.out-pr:last-child{break-after:auto}}';
+  for (let i = 0; i < M.lot.length; i++) await avecDoc(i, async () => {
+    for (let n = 0; n < M.pages.length; n++) {
+      toast(`Préparation : document ${i + 1} / ${M.lot.length}`, 2000);
+      const { w, h } = M.pages[n], img = new Image(); img.className = 'out-pr ' + (w > h ? 'pay' : 'por'); img.alt = '';
+      img.src = (await pageMasquee(n)).toDataURL('image/jpeg', 0.92); await img.decode(); pa.append(img);
+    }
+  });
+  const fin = () => { st.textContent = ''; pa.innerHTML = ''; removeEventListener('afterprint', fin); };
+  addEventListener('afterprint', fin);
+  setTimeout(() => window.print(), 100);
+}
+async function lotUnPdf() {
+  const { PDFLib } = await chargerLibs(), sortie = await PDFLib.PDFDocument.create();
+  for (let i = 0; i < M.lot.length; i++) await avecDoc(i, async () => {
+    toast(`Préparation : document ${i + 1} / ${M.lot.length}`, 2000);
+    for (let n = 0; n < M.pages.length; n++) {
+      const c = await pageMasquee(n), jpg = new Uint8Array(await new Promise(ok => c.toBlob(b => b.arrayBuffer().then(ok), 'image/jpeg', 0.92)));
+      const img = await sortie.embedJpg(jpg), { w, h } = M.pages[n];
+      sortie.addPage([w, h]).drawImage(img, { x: 0, y: 0, width: w, height: h });
+    }
+  });
+  sortie.setTitle('Documents masqués'); sortie.setProducer('Mon Budget'); sortie.setCreator('Mon Budget');
+  const data = await sortie.save(), nom = `Documents_masques_${aujourdhui()}.pdf`;
+  if (window.showSaveFilePicker) {
+    try { const fh = await window.showSaveFilePicker({ suggestedName: nom, id: 'monBudgetMasque', types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] });
+      const wr = await fh.createWritable(); await wr.write(data); await wr.close(); toast('PDF enregistré : ' + fh.name, 4000); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  telecharger(data, nom); toast('PDF téléchargé : ' + nom, 4000);
+}
+async function lotChaque() {
+  let dossier = null;
+  if (window.showDirectoryPicker) {
+    try { dossier = await window.showDirectoryPicker({ id: 'monBudgetMasque', mode: 'readwrite' }); }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  let n = 0;
+  for (let i = 0; i < M.lot.length; i++) await avecDoc(i, async () => {
+    toast(`Enregistrement ${i + 1} / ${M.lot.length}`, 2000);
+    const data = await genererPdf(), nom = M.nom + '_masque.pdf';
+    if (dossier) { const fh = await dossier.getFileHandle(nom, { create: true }); const wr = await fh.createWritable(); await wr.write(data); await wr.close(); }
+    else { telecharger(data, nom); await new Promise(r => setTimeout(r, 700)); }
+    n++;
+  });
+  toast(`${n} PDF masqué${n > 1 ? 's' : ''} ${dossier ? 'enregistré' + (n > 1 ? 's' : '') + ' dans le dossier ' + dossier.name : 'téléchargé' + (n > 1 ? 's' : '')}.`, 5000);
+}
+function allerA(i) { sync(); M.cur = i; charger(M.lot[i]); M.vue = 'doc'; render(); scrollTo(0, 0); }
 
 const pageOutil = mode => function () {
   if (M.mode !== mode) { vider(); M.mode = mode; }
@@ -209,13 +302,16 @@ const pageOutil = mode => function () {
   const z = M.zones.length, auto = M.zones.filter(x => x.auto).length;
   return top(mairie ? 'Relevés pour la mairie' : 'Masquer un PDF', 'outils') + `<main class="out">
     <p class="out-lock">${svg('lock', 18)}<span>Le PDF reste sur cet appareil. L’original n’est jamais modifié.</span></p>
-    ${!M.doc ? `
-    <label class="out-drop" data-out-drop><input type="file" accept="application/pdf,.pdf" data-out-file hidden>
-      ${svg('file', 30)}<b>${mairie ? 'Choisir le relevé Booking ou Airbnb' : 'Choisir un PDF'}</b><span class="tiny">ou le glisser ici</span></label>
+    ${M.lot.length && M.vue === 'liste' ? vueLot(mairie) : !M.doc ? `
+    <label class="out-drop" data-out-drop><input type="file" accept="application/pdf,.pdf" multiple data-out-file hidden>
+      ${svg('file', 30)}<b>${mairie ? 'Choisir les relevés Booking ou Airbnb' : 'Choisir un ou plusieurs PDF'}</b><span class="tiny">Un ou plusieurs à la fois · ou les glisser ici</span></label>
     <section class="card"><p class="out-txt"><b>Comment ça marche</b></p><ol class="out-ol">
       ${mairie ? '<li>Choisissez le relevé (PDF) téléchargé sur Booking ou Airbnb.</li><li>Les montants et l’IBAN sont masqués tout seuls ; la taxe de séjour reste visible.</li><li>Vérifiez l’aperçu, ajoutez ou enlevez des zones si besoin.</li><li>Imprimez pour la mairie, ou enregistrez le PDF masqué.</li>'
         : '<li>Choisissez le PDF.</li><li>Touchez « Ajouter une zone », puis tracez un rectangle sur ce qu’il faut cacher.</li><li>Enregistrez ou imprimez : le texte caché est vraiment supprimé, pas seulement recouvert.</li>'}
     </ol></section>` : `
+    ${M.lot.length ? `<section class="card out-nav"><button type="button" class="btn ghost" data-out-act="prec" ${M.cur > 0 ? '' : 'disabled'} aria-label="Document précédent">‹</button>
+      <span class="grow"><b>Document ${M.cur + 1} sur ${M.lot.length}</b><span class="tiny">${escH(M.nom)}.pdf</span></span>
+      <button type="button" class="btn ghost" data-out-act="suiv" ${M.cur < M.lot.length - 1 ? '' : 'disabled'} aria-label="Document suivant">›</button></section>` : ''}
     <section class="card out-head"><div><b>${NOMS_TYPE[M.type]}${M.type !== 'autre' ? ' reconnu' : ''}</b> · ${M.pages.length} page${M.pages.length > 1 ? 's' : ''} · ${z} zone${z > 1 ? 's' : ''}${auto ? ` (dont ${auto} automatique${auto > 1 ? 's' : ''})` : ''}</div>
       <span class="tiny">${escH(M.nom)}.pdf</span>${M.etat ? `<span class="tiny out-etat">${escH(M.etat)}</span>` : ''}</section>
     <div class="out-tools">
@@ -228,16 +324,21 @@ const pageOutil = mode => function () {
     </div>
     <p class="tiny out-aide">${M.dessin ? 'Tracez le rectangle avec le doigt ou la souris.' : 'Cadres verts : zones placées automatiquement. Touchez une zone pour la choisir : faites-la glisser pour la déplacer, tirez le carré rouge pour l’agrandir, touchez × pour l’enlever. Une zone tracée couvre toujours les caractères entiers qu’elle touche.'}</p>
     <div id="out-host"></div>
-    <div class="out-acts">
+    ${M.lot.length ? `<div class="out-acts">
+      <button type="button" class="btn full" data-out-act="bon">${M.cur < M.lot.length - 1 ? 'Bon, document suivant' : 'Bon, retour à la liste'}</button>
+      <button type="button" class="btn ghost full" data-out-act="liste">Retour à la liste</button>
+      <button type="button" class="link out-retirer" data-out-act="retirer">Retirer ce document du lot</button>
+    </div>` : `<div class="out-acts">
       <button type="button" class="btn full" data-out-act="imprimer" ${M.occupe ? 'disabled' : ''}>${svg('print', 18, '#fff')} ${mairie ? 'Imprimer pour la mairie' : 'Imprimer'}</button>
       <button type="button" class="btn ghost full" data-out-act="enregistrer" ${M.occupe ? 'disabled' : ''}>${svg('save', 18)} Enregistrer le PDF masqué</button>
       ${mairie ? `<button type="button" class="btn ghost full" data-out-act="portail">${svg('link', 18)} Portail de la mairie</button>` : ''}
-    </div>
+    </div>`}
     <section class="card list">
       ${M.type !== 'autre' ? `<button class="row-item" data-out-act="auto"><span class="grow"><span class="t" style="display:block">Replacer les zones automatiques</span></span>${svg('r', 18)}</button>` : ''}
       <button class="row-item" data-out-act="memo"><span class="grow"><span class="t" style="display:block">Mémoriser les zones tracées</span><span class="s" style="display:block">Elles seront remises sur les prochains ${NOMS_MODELE[M.type]}</span></span>${svg('r', 18)}</button>
       <button class="row-item" data-out-act="effacer"><span class="grow"><span class="t" style="display:block">Tout effacer</span></span>${svg('r', 18)}</button>
-      <button class="row-item" data-out-act="fermer"><span class="grow"><span class="t" style="display:block">Ouvrir un autre PDF</span></span>${svg('r', 18)}</button>
+      ${M.lot.length ? '' : `<label class="row-item" style="cursor:pointer"><input type="file" accept="application/pdf,.pdf" multiple data-out-file data-out-ajout hidden><span class="grow"><span class="t" style="display:block">Ajouter d’autres PDF (traiter par lot)</span></span>${svg('r', 18)}</label>
+      <button class="row-item" data-out-act="fermer"><span class="grow"><span class="t" style="display:block">Ouvrir un autre PDF</span></span>${svg('r', 18)}</button>`}
     </section>`}
     ${mairie ? `<div class="sec">Portail de la mairie</div><section class="card imp-form">
       <label class="f">Adresse du portail de la taxe de séjour<input type="url" inputmode="url" placeholder="https://…" value="${escH(portail)}" data-out-portail></label>
@@ -261,15 +362,41 @@ async function detecterType() {
   return 'autre';
 }
 
+const estPdf = f => f && (/\.pdf$/i.test(f.name) || f.type === 'application/pdf');
 async function ouvrir(file) {
   if (!file) return;
-  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { toast('Choisissez un fichier PDF.'); return; }
+  if (!estPdf(file)) { toast('Choisissez un fichier PDF.'); return; }
   M.occupe = true;
   try {
     toast('Ouverture du PDF…', 1500);
+    vider();
+    await lireFichier(file);
+  } catch (e) {
+    console.error(e); vider(); toast('Ce PDF n’a pas pu être ouvert.', 4000);
+  } finally { M.occupe = false; render(); }
+}
+/* Plusieurs PDF : chacun est reconnu et masqué tout seul, puis la liste du lot s'affiche */
+async function ouvrirPlusieurs(files) {
+  files = [...(files || [])].filter(estPdf);
+  if (!files.length) { toast('Choisissez des fichiers PDF.'); return; }
+  if (files.length === 1 && !M.lot.length && !M.doc) return ouvrir(files[0]);
+  M.occupe = true; let rates = 0;
+  try {
+    sync();
+    if (!M.lot.length && M.doc) { M.lot.push(snap()); }          // le PDF déjà ouvert devient le 1er du lot
+    for (let i = 0; i < files.length; i++) {
+      toast(`Ouverture ${i + 1} / ${files.length} : ${files[i].name}`, 3000);
+      charger({});
+      try { await lireFichier(files[i]); M.lot.push(snap()); }
+      catch (e) { console.error(e); M.doc?.destroy?.(); rates++; }
+    }
+    charger({}); M.vue = 'liste'; M.cur = -1;
+    if (rates) toast(`${rates} PDF n’${rates > 1 ? 'ont' : 'a'} pas pu être ouvert${rates > 1 ? 's' : ''}.`, 4000);
+  } finally { M.occupe = false; render(); scrollTo(0, 0); }
+}
+async function lireFichier(file) {
     const { pdfjs } = await chargerLibs();
     const octets = new Uint8Array(await file.arrayBuffer());
-    vider();
     M.nom = file.name.replace(/\.pdf$/i, '');
     M.doc = await pdfjs.getDocument({ data: octets }).promise;
     M.type = await detecterType();
@@ -293,9 +420,6 @@ async function ouvrir(file) {
     const modele = (modeles()[M.type] || []).filter(z => z.page < M.pages.length).map(z => ({ ...z }));
     M.zones = [...auto, ...modele];
     M.etat = auto.length || modele.length ? 'Vérifiez l’aperçu avant d’imprimer.' : (M.type === 'autre' ? 'Touchez « Ajouter une zone » pour cacher un élément.' : 'Aucune zone trouvée automatiquement : ajoutez-les à la main.');
-  } catch (e) {
-    console.error(e); vider(); toast('Ce PDF n’a pas pu être ouvert.', 4000);
-  } finally { M.occupe = false; render(); }
 }
 
 /* Aperçu : dessiné au zoom choisi, au moins en double résolution pour un texte net */
@@ -438,7 +562,7 @@ async function genererPdf() {
   sortie.setTitle(M.nom + ' (masqué)'); sortie.setProducer('Mon Budget'); sortie.setCreator('Mon Budget');
   return await sortie.save();
 }
-window.__outils = { M, genererPdf, zonesAuto, ouvrir, ajuster };   // pour les essais automatiques
+window.__outils = { M, genererPdf, zonesAuto, ouvrir, ouvrirPlusieurs: (...a) => ouvrirPlusieurs(...a), ajuster };   // pour les essais automatiques
 
 async function imprimer() {
   const pa = document.getElementById('printArea'); pa.innerHTML = '';
@@ -491,6 +615,25 @@ document.addEventListener('click', async e => {
   else if (act === 'annuler') { if (M.hist.length) M.zones = M.hist.pop(); M.sel = null; }
   else if (act === 'effacer') { if (M.zones.length) { M.hist.push(M.zones.map(x => ({ ...x }))); M.zones = []; } }
   else if (act === 'fermer') vider();
+  else if (act === 'voir') { allerA(Number(a.dataset.outI)); return; }
+  else if (act === 'prec' || act === 'suiv') { if (M.lot.length) { allerA(Math.min(Math.max(M.cur + (act === 'suiv' ? 1 : -1), 0), M.lot.length - 1)); } return; }
+  else if (act === 'bon') { M.vu = true; if (M.cur < M.lot.length - 1) { allerA(M.cur + 1); return; } sync(); charger({}); M.vue = 'liste'; M.cur = -1; scrollTo(0, 0); }
+  else if (act === 'liste') { sync(); charger({}); M.vue = 'liste'; M.cur = -1; scrollTo(0, 0); }
+  else if (act === 'retirer') {
+    const i = M.cur; M.lot[i]?.doc?.destroy?.(); M.lot.splice(i, 1); charger({}); M.cur = -1;
+    if (!M.lot.length) vider(); else M.vue = 'liste';
+    toast('Document retiré du lot (l’original n’est pas touché).'); scrollTo(0, 0);
+  }
+  else if (act === 'lot-imprimer' || act === 'lot-un' || act === 'lot-chaque') {
+    if (M.occupe || !M.lot.length) return;
+    const vides = M.lot.filter(d => !d.zones.length).length;
+    if (vides && !confirm(`${vides} document${vides > 1 ? 's n’ont' : ' n’a'} aucune zone masquée. Continuer quand même ?`)) return;
+    M.occupe = true; render();
+    try { await (act === 'lot-imprimer' ? lotImprimer() : act === 'lot-un' ? lotUnPdf() : lotChaque()); }
+    catch (err) { console.error(err); toast('Les documents n’ont pas pu être préparés.', 4000); }
+    finally { M.occupe = false; render(); }
+    return;
+  }
   else if (act === 'auto') { M.hist.push(M.zones.map(x => ({ ...x }))); M.zones = [...M.zones.filter(z => !z.auto), ...(await calculerAuto())]; toast('Zones automatiques replacées.'); }
   else if (act === 'memo') {
     const manu = M.zones.filter(z => !z.auto).map(({ page, x, y, w, h, couleur }) => ({ page, x, y, w, h, couleur }));
@@ -516,7 +659,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', e => {
   const el = e.target;
-  if (el.matches('[data-out-file]')) { const f = el.files?.[0]; el.value = ''; ouvrir(f); }
+  if (el.matches('[data-out-file]')) { const fs = [...(el.files || [])]; el.value = ''; if (el.matches('[data-out-ajout]') || fs.length > 1) ouvrirPlusieurs(fs); else ouvrir(fs[0]); }
   else if (el.matches('[data-out-act="couleur"]')) { M.couleur = el.value; M.zones.forEach(z => { z.couleur = el.value; }); if (store().couleur !== el.value) { store().couleur = el.value; save(); } render(); }
   else if (el.matches('[data-out-portail]')) {
     const v = el.value.trim();
@@ -529,7 +672,7 @@ document.addEventListener('dragleave', e => e.target.closest?.('[data-out-drop]'
 document.addEventListener('drop', e => {
   const d = e.target.closest?.('[data-out-drop]'); if (!d) return;
   e.preventDefault(); d.classList.remove('over');
-  ouvrir([...e.dataTransfer.files].find(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf'));
+  const fs = [...e.dataTransfer.files].filter(estPdf); if (fs.length > 1 || M.lot.length || (M.doc && d.closest('.out-drop-s'))) ouvrirPlusieurs(fs); else ouvrir(fs[0]);
 });
 
 const css = `
@@ -547,7 +690,7 @@ const css = `
 .out-zone{position:absolute;border:1.5px dashed #2563eb}.out-zone.noir{background:#000}.out-zone.blanc{background:#fff}.out-zone.auto{border-color:#16a34a}
 .out-zone.sel{outline:3px solid #dc2626;outline-offset:1px;z-index:2}.out-x{display:none;position:absolute;top:-30px;right:-6px;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:#dc2626;color:#fff;font-size:17px;line-height:26px;text-align:center;cursor:pointer;z-index:3}.out-zone.sel .out-x{display:block}@media (hover:hover){.out-zone:not(.sel){cursor:pointer}.out-zone:hover{box-shadow:0 0 0 2px #dc2626}}
 .out-zone.sel{cursor:move;touch-action:none}.out-poignee{position:absolute;right:-9px;bottom:-9px;width:18px;height:18px;border-radius:4px;background:#dc2626;border:2px solid #fff;cursor:nwse-resize;touch-action:none}.out-encours{position:absolute;border:1.5px dashed #2563eb;background:rgba(37,99,235,.15);pointer-events:none}
-.out-acts{display:flex;flex-direction:column;gap:8px;margin:4px 0 14px}.out-acts .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.out-nav{display:flex;align-items:center;gap:10px}.out-nav .btn{width:46px;padding:0;font-size:22px;flex:none}.out-nav .grow{text-align:center;display:flex;flex-direction:column}.out-nav b{color:var(--ink)}.out-drop-s{padding:12px;flex-direction:row;justify-content:center}.out .ico.out-ok{color:#0E6B4F;background:#DFF1EA}.out .ico.out-warn{color:#9A5B00;background:#FFF1D6}.out-voir{font-size:13.5px;font-weight:700;color:var(--teal);margin-right:2px}.out-retirer{display:block;margin:2px auto 0;font-size:14.5px;color:var(--ink)}.out-acts{display:flex;flex-direction:column;gap:8px;margin:4px 0 14px}.out-acts .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px}
 `;
 const st = document.createElement('style'); st.id = 'out-css'; st.textContent = css; document.head.appendChild(st);
 })();
