@@ -94,6 +94,27 @@ function lireAirbnb(txt, source) {
     controle: rec ? { attendu: net, lu: r2(brut - Math.abs(frais) + regul + retenue) } : { attendu: 1, lu: 0 } };
 }
 
+/* Page « Informations de versement » de l'extranet Booking (imprimée depuis le navigateur) :
+   une ligne par réservation « N° · Type · Client · Arrivée · Départ · Montant · Taxe · Commission · Frais · Net », sous la ligne du versement */
+function lireBookingX(txt, source) {
+  const MT = /(-?)\s*€\s*(-?[\d\s.  ]*\d,\d\d)|(-?[\d\s.  ]*\d,\d\d)\s*€/g;
+  const montants = t => [...t.matchAll(MT)].map(m => m[2] != null ? (m[1] ? -1 : 1) * num(m[2]) : num(m[3]));
+  const reLigne = new RegExp('^(\\d{6,})\\s+(R[ée]servation|Annulation|[A-Za-zÀ-ÿ]+)\\s+(.*?)\\s*' + RD + '\\s+' + RD + '\\s+(.*)$');
+  const reVers = new RegExp('^' + RD + '\\s.*\\b(En cours|Pay[ée]|Envoy[ée]|Programm[ée])');
+  const out = []; let paiement = null, attendu = 0, totaux = 0;
+  for (const l of txt.split('\n')) {
+    const v = l.match(reVers); if (v) { paiement = iso(v[1], v[2], v[3]); continue; }
+    if (/^Totaux/i.test(l)) { const m = montants(l); if (m.length) { attendu += m.at(-1); totaux++; } continue; }
+    const m = l.match(reLigne); if (!m) continue;
+    const vals = montants(m[10]); if (vals.length < 5) continue;
+    const [montant, taxeS, comm, frais, net] = vals.slice(-5), taxe = Math.abs(taxeS), signe = montant < 0 ? -1 : 1;
+    const arr = iso(m[4], m[5], m[6]), dep = iso(m[7], m[8], m[9]);
+    out.push({ plateforme: 'Booking', reference: m[1], type: m[2], client: m[3].trim(), arrivee: arr, depart: dep, nuits: /R[ée]servation/.test(m[2]) ? jours(arr, dep) : 0,
+      brut: r2(montant - signe * taxe), taxe: signe * taxe, frais: signe * r2(Math.abs(comm) + Math.abs(frais)), ajust: 0, net, paiement, source });
+  }
+  return { sejours: out, controle: totaux ? { attendu: r2(attendu), lu: r2(out.reduce((a, s) => a + s.net, 0)) } : null };
+}
+
 async function ajouter(files) {
   files = [...files].filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
   if (!files.length) { toast('Choisissez des relevés PDF.'); return; }
@@ -106,7 +127,8 @@ async function ajouter(files) {
       let res = null, type = '';
       if (/Booking\.com/.test(txt) && /Relev[ée] du paiement/.test(txt)) { res = lireBooking(txt, f.name); type = 'Booking'; }
       else if (/Airbnb/.test(txt) && /Rapport de revenus/.test(txt)) { res = lireAirbnb(txt, f.name); type = 'Airbnb'; }
-      if (!res || !res.sejours.length) { F.msgs.push({ ok: false, t: `${f.name} : pas un relevé Booking ni un rapport Airbnb reconnu.` }); continue; }
+      else if (/Informations de versement/.test(txt) && /Nom du client/.test(txt) && /Commission/.test(txt)) { res = lireBookingX(txt, f.name); type = 'Booking (extranet)'; }
+      if (!res || !res.sejours.length) { F.msgs.push({ ok: false, t: res ? `${f.name} : aucune réservation lisible. Si c’est une copie masquée, choisissez la version d’origine.` : `${f.name} : pas un relevé Booking, une page de versement Booking ni un rapport Airbnb.` }); continue; }
       let nouv = 0;
       for (const s of res.sejours) { const k = cle(s), j = r.sejours.findIndex(x => cle(x) === k); if (j < 0) { r.sejours.push(s); nouv++; } }
       const ecart = res.controle && Math.abs(res.controle.attendu - res.controle.lu) > 0.02;
@@ -160,7 +182,7 @@ PAGES.outrecap = function () {
   return top('Récapitulatif des relevés', 'outils') + `<main class="out rc">
     <p class="out-lock">${svg('lock', 18)}<span>Les relevés sont lus sur cet appareil. Les séjours sont gardés avec vos données, dans votre Google Drive privé.</span></p>
     <section class="card rc-depot">
-      <label class="out-drop" data-rc-drop><input type="file" accept="application/pdf,.pdf" multiple data-rc-file hidden>${svg('file', 26)}<b>Ajouter des relevés Booking ou Airbnb</b><span class="tiny">Les PDF d’origine (non masqués), plusieurs à la fois</span></label>
+      <label class="out-drop" data-rc-drop><input type="file" accept="application/pdf,.pdf" multiple data-rc-file hidden>${svg('file', 26)}<b>Ajouter des relevés Booking ou Airbnb</b><span class="tiny">Relevé du paiement ou page « Informations de versement » Booking, rapport Airbnb · les PDF d’origine (non masqués), plusieurs à la fois</span></label>
       ${r.sejours.length ? `<p class="rc-etat"><b>${n} relevé${n > 1 ? 's' : ''} lu${n > 1 ? 's' : ''}</b> · ${nb} séjour${nb > 1 ? 's' : ''} Booking · ${na} rapport${na > 1 ? 's' : ''} Airbnb</p>` : ''}
       ${F.msgs.length ? `<ul class="rc-msgs">${F.msgs.map(m => `<li class="${m.ok ? 'ok' : 'warn'}">${m.ok ? '✓' : '!'} ${escH(m.t)}</li>`).join('')}</ul>` : ''}
     </section>
@@ -281,7 +303,7 @@ document.addEventListener('change', async e => {
 document.addEventListener('dragover', e => { const d = e.target.closest?.('[data-rc-drop]'); if (d) { e.preventDefault(); d.classList.add('over'); } });
 document.addEventListener('dragleave', e => e.target.closest?.('[data-rc-drop]')?.classList.remove('over'));
 document.addEventListener('drop', e => { const d = e.target.closest?.('[data-rc-drop]'); if (!d) return; e.preventDefault(); d.classList.remove('over'); ajouter(e.dataTransfer.files); });
-window.__recap = { lireBooking, lireAirbnb, lireCsv, csvTout, ajouter, F };
+window.__recap = { lireBookingX, lireBooking, lireAirbnb, lireCsv, csvTout, ajouter, F };
 
 const css = `
 .rc-depot{display:flex;flex-direction:column;gap:10px}.rc-depot .out-drop{margin:0}.rc-etat{margin:0;padding:9px 12px;border-radius:12px;background:#DFF1EA;color:var(--ink);font-size:14px}
