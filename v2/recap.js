@@ -184,13 +184,96 @@ function lireBookingXCol(pages, source) {
   return { sejours: out, diag, controle: totaux ? { attendu: r2(attendu), lu: r2(out.reduce((a, s) => a + s.net, 0)) } : null };
 }
 
+/* ---------- Fichiers CSV téléchargés sur Booking ou Airbnb (lecture reprise de l'éditeur de factures v5, complétée) ----------
+   Les titres de colonnes sont reconnus en français ou en anglais. Seules les lignes de réservation sont gardées
+   (pas les lignes de versement). Recette brute = net + commission + frais (sans la taxe de séjour). */
+function parseCSV(txt) {
+  txt = txt.replace(/^﻿/, '');
+  const first = txt.split(/\r?\n/)[0], sep = [';', ',', '\t'].sort((a, b) => first.split(b).length - first.split(a).length)[0];
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < txt.length; i++) { const ch = txt[i];
+    if (q) { if (ch === '"') { if (txt[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; }
+    else if (ch === '"') q = true; else if (ch === sep) { row.push(f); f = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && txt[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += ch; }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(c => c.trim()));
+}
+const normT = t => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const colDe = (H, noms, sauf) => { for (const n of noms) { const i = H.indexOf(normT(n)); if (i >= 0) return i; }
+  for (const n of noms) { const i = H.findIndex(h => h.includes(normT(n)) && !(sauf && sauf.test(h))); if (i >= 0) return i; } return -1; };
+const MOIS_EN = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+function dateCsv(t, anglais) {
+  t = String(t || '').trim(); let m;
+  const z = (a, mo, j) => `${a}-${String(mo).padStart(2, '0')}-${String(j).padStart(2, '0')}`;
+  if ((m = t.match(/(\d{4})-(\d{1,2})-(\d{1,2})/))) return z(m[1], m[2], m[3]);
+  if ((m = t.match(new RegExp(RD, 'i')))) { try { return iso(m[1], m[2], m[3]); } catch { /* mois anglais ? */ } }
+  if ((m = t.match(/([a-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})/i)) && MOIS_EN[m[1].toLowerCase().slice(0, 3)]) return z(m[3], MOIS_EN[m[1].toLowerCase().slice(0, 3)], m[2]);
+  if ((m = t.match(/(\d{1,2})[\/.](\d{1,2})[\/.](\d{2,4})/))) { let a = +m[1], b = +m[2], y = +m[3]; if (y < 100) y += 2000;
+    if (a > 12) return z(y, b, a); if (b > 12) return z(y, a, b); return anglais ? z(y, a, b) : z(y, b, a); }
+  return null;
+}
+function lireCsvPlateforme(txt, source) {
+  const rows = parseCSV(txt); if (rows.length < 2) return null;
+  const H = rows[0].map(normT);
+  const airbnb = colDe(H, ['code de confirmation', 'confirmation code']) >= 0 || (colDe(H, ['voyageur', 'guest']) >= 0 && colDe(H, ['logement', 'listing']) >= 0);
+  const anglais = ['confirmation code', 'start date', 'guest', 'check in', 'arrival'].some(n => H.includes(n));
+  const C = {
+    ref: colDe(H, ['code de confirmation', 'confirmation code', 'numero de reservation', 'reservation number', 'book number', 'numero de reference', 'reference number', 'numero de confirmation']),
+    nom: colDe(H, ['voyageur', 'guest name', 'nom du client', 'guest', 'client', 'booker name']),
+    din: colDe(H, ['date de debut', 'start date', 'date d arrivee', 'arrivee', 'check in', 'arrival']),
+    dout: colDe(H, ['date de fin', 'end date', 'date de depart', 'depart', 'check out', 'departure']),
+    nuits: colDe(H, ['nuits', 'nights', 'nombre de nuits']),
+    type: colDe(H, ['type de transaction', 'type', 'transaction type']),
+    pay: colDe(H, ['date du paiement', 'date de versement', 'payout date', 'date']),
+    net: airbnb ? colDe(H, ['montant', 'amount', 'paid out', 'verse'], /brut|gross/) : colDe(H, ['montant net', 'net amount', 'net', 'payable amount', 'montant a payer']),
+    brut: colDe(H, ['revenus bruts', 'gross earnings', 'montant brut', 'gross amount']),
+    com: colDe(H, ['commission', 'commission amount']),
+    frais: colDe(H, ['frais de service de paiement', 'payments service fee', 'payment charge', 'frais de service', 'service fee', 'host fee']),
+    taxe: colDe(H, ['taxe de sejour', 'taxes de sejour', 'city tax', 'tourist tax', 'occupancy taxes', 'occupancy tax'])
+  };
+  if (C.din < 0 || C.net < 0) return { sejours: [], ignore: 0, inconnu: true };
+  const montant = t => { t = String(t || '').replace(/[^\d,.\-−]/g, '').replace('−', '-'); if (!t) return 0; const c = t.lastIndexOf(','), d = t.lastIndexOf('.');
+    t = c > d ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, ''); return parseFloat(t) || 0; };
+  const out = []; let ignore = 0;
+  for (const r of rows.slice(1)) {
+    const ty = C.type >= 0 ? normT(r[C.type]) : '';
+    if (ty && !/reserv|booking|confirm/.test(ty)) { ignore++; continue; }      // versements, ajustements…
+    const arr = dateCsv(r[C.din], anglais); if (!arr) { ignore++; continue; }
+    let dep = C.dout >= 0 ? dateCsv(r[C.dout], anglais) : null;
+    if (!dep && C.nuits >= 0 && +r[C.nuits] > 0) { const x = new Date(arr + 'T12:00:00'); x.setDate(x.getDate() + +r[C.nuits]); dep = x.toISOString().slice(0, 10); }
+    dep ||= arr;
+    const net = montant(r[C.net]), com = Math.abs(C.com >= 0 ? montant(r[C.com]) : 0), frais = Math.abs(C.frais >= 0 ? montant(r[C.frais]) : 0);
+    const taxe = Math.abs(C.taxe >= 0 ? montant(r[C.taxe]) : 0), signe = net < 0 ? -1 : 1;
+    const brut = C.brut >= 0 && montant(r[C.brut]) ? montant(r[C.brut]) : r2(net + signe * (com + frais));
+    out.push({ plateforme: airbnb ? 'Airbnb' : 'Booking', reference: String(r[C.ref] ?? '').trim() || ('csv ' + arr), type: /annul|cancel/.test(ty) ? 'Annulation' : 'Réservation',
+      client: C.nom >= 0 ? String(r[C.nom] || '').trim() : '', arrivee: arr, depart: dep, nuits: C.nuits >= 0 && +r[C.nuits] > 0 ? +r[C.nuits] : jours(arr, dep),
+      brut: r2(brut), taxe: taxe * signe, frais: r2((com + frais) * signe), ajust: 0, net: r2(net), paiement: C.pay >= 0 ? dateCsv(r[C.pay], anglais) : null, source, csv: true });
+  }
+  return { sejours: out, ignore, sansTaxe: C.taxe < 0 };
+}
+
 async function ajouter(files) {
-  files = [...files].filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
-  if (!files.length) { toast('Choisissez des relevés PDF.'); return; }
+  files = [...files].filter(f => /\.(pdf|csv)$/i.test(f.name) || /pdf|csv/.test(f.type));
+  if (!files.length) { toast('Choisissez des relevés PDF ou CSV.'); return; }
   const r = R(); F.msgs = []; let total = 0;
   for (const [i, f] of files.entries()) {
     toast(`Lecture ${i + 1} / ${files.length} : ${f.name}`, 2500);
     try {
+      if (/\.csv$/i.test(f.name) || /csv/.test(f.type)) {   // fichier CSV : ancien récapitulatif, ou export Booking / Airbnb
+        const brut = await f.text(), ancien = lireCsv(brut);
+        const res = ancien ? { sejours: ancien } : lireCsvPlateforme(brut, f.name);
+        if (!res || !res.sejours.length) { F.msgs.push({ ok: false, t: `${f.name} : ${res?.inconnu ? 'colonnes non reconnues (dates ou montant introuvables)' : 'aucune réservation trouvée'} dans ce CSV.` }); continue; }
+        let nouv = 0;
+        for (const s0 of res.sejours) { const d = r.sejours.find(x => pareil(x, s0)); if (d) fusion(d, s0); else { r.sejours.push(s0); nouv++; } }
+        r.fichiers[f.name] = { type: 'CSV', lu: today(), lignes: res.sejours.length, ecart: false };
+        total += nouv;
+        const pl = [...new Set(res.sejours.map(x => x.plateforme))].join(' + ');
+        F.msgs.push({ ok: true, t: `${f.name} — ${ancien ? 'ancien récapitulatif' : 'CSV ' + pl} : ${res.sejours.length} ligne${res.sejours.length > 1 ? 's' : ''}, net ${eur(res.sejours.reduce((a, x) => a + x.net, 0))}`
+          + (res.ignore ? ` · ${res.ignore} ligne${res.ignore > 1 ? 's' : ''} de versement ou d’ajustement ignorée${res.ignore > 1 ? 's' : ''}` : '')
+          + (res.sansTaxe ? ' · pas de colonne de taxe de séjour dans ce fichier' : '') + (nouv ? '' : ' (déjà lu)') });
+        continue;
+      }
       const txt = await textePdf(f);
       if (!txt.trim()) { F.msgs.push({ ok: false, t: `${f.name} : aucun texte lisible (copie masquée ou scannée). Choisissez le relevé d’origine.` }); continue; }
       let res = null, type = '';
@@ -219,7 +302,8 @@ async function ajouter(files) {
 /* ---------- Filtres et calculs ---------- */
 const annees = () => [...new Set(R().sejours.map(s => s.arrivee.slice(0, 4)))].sort().reverse();
 function anCourant() { const a = annees(); if (!F.an || !a.includes(F.an)) F.an = a[0] || String(new Date().getFullYear()); return F.an; }
-const liste = (mois = F.mois) => R().sejours.filter(s => s.arrivee.startsWith(anCourant()) && (mois === 'tout' || moisDe(s) === mois) && (F.site === 'tout' || s.plateforme === F.site));
+const remplace = s => s.plateforme === 'Airbnb' && s.type === 'Rapport' && R().sejours.some(x => x.plateforme === 'Airbnb' && x.type !== 'Rapport' && moisDe(x) === moisDe(s));
+const liste = (mois = F.mois) => R().sejours.filter(s => !remplace(s) && s.arrivee.startsWith(anCourant()) && (mois === 'tout' || moisDe(s) === mois) && (F.site === 'tout' || s.plateforme === F.site));
 const somme = (l, k) => r2(l.reduce((a, s) => a + (Number(s[k]) || 0), 0));
 const libPeriode = () => (F.mois === 'tout' ? anCourant() : NOM_MOIS[Number(F.mois.slice(5))] + ' ' + anCourant()) + (F.site === 'tout' ? '' : ' · ' + F.site);
 const filtres = () => {
@@ -253,7 +337,7 @@ PAGES.outrecap = function () {
   return top('Récapitulatif des relevés', 'outils') + `<main class="out rc">
     <p class="out-lock">${svg('lock', 18)}<span>Les relevés sont lus sur cet appareil. Les séjours sont gardés avec vos données, dans votre Google Drive privé.</span></p>
     <section class="card rc-depot">
-      <label class="out-drop" data-rc-drop><input type="file" accept="application/pdf,.pdf" multiple data-rc-file hidden>${svg('file', 26)}<b>Ajouter des relevés Booking ou Airbnb</b><span class="tiny">Relevé du paiement ou page « Informations de versement » Booking, rapport Airbnb · les PDF d’origine (non masqués), plusieurs à la fois</span></label>
+      <label class="out-drop" data-rc-drop><input type="file" accept="application/pdf,.pdf,.csv,text/csv" multiple data-rc-file hidden>${svg('file', 26)}<b>Ajouter des relevés Booking ou Airbnb</b><span class="tiny">PDF d’origine (relevé du paiement, page « Informations de versement », rapport Airbnb) ou fichiers CSV téléchargés sur les deux sites · plusieurs à la fois</span></label>
       ${r.sejours.length ? `<p class="rc-etat"><b>${n} relevé${n > 1 ? 's' : ''} lu${n > 1 ? 's' : ''}</b> · ${nb} séjour${nb > 1 ? 's' : ''} Booking · ${na} rapport${na > 1 ? 's' : ''} Airbnb</p>` : ''}
       ${F.msgs.length ? `<ul class="rc-msgs">${F.msgs.map(m => `<li class="${m.ok ? 'ok' : 'warn'}">${m.ok ? '✓' : '!'} ${escH(m.t)}</li>`).join('')}</ul>` : ''}
     </section>
@@ -281,6 +365,7 @@ PAGES.outrecap = function () {
 
 PAGES.outrecapdet = function () {
   const l = liste(), r = R();
+  const rempl = r.sejours.filter(remplace).filter(s => s.arrivee.startsWith(anCourant()));
   const fich = Object.entries(r.fichiers), ecarts = fich.filter(([, f]) => f.ecart), multi = fich.filter(([, f]) => f.multi);
   return top('Détail des séjours', 'outrecap') + `<main class="out rc">
     ${filtres()}
@@ -293,6 +378,7 @@ PAGES.outrecapdet = function () {
     <section class="card rc-ctrl">
       <p>${ecarts.length ? '!' : '✓'} ${ecarts.length ? `${ecarts.length} relevé${ecarts.length > 1 ? 's' : ''} dont le total ne correspond pas : ${ecarts.map(([n]) => escH(n)).join(', ')}. Une ligne n’a peut-être pas été lue.` : 'Pour chaque relevé lu, le total retrouvé correspond au total du relevé.'}</p>
       ${multi.length ? `<p>! Rapport${multi.length > 1 ? 's' : ''} Airbnb sur plusieurs mois : ${multi.map(([n]) => escH(n)).join(', ')}. Il compte pour son premier mois.</p>` : ''}
+      ${rempl.length ? `<p>✓ Airbnb : ${rempl.map(s => NOM_MOIS[Number(s.arrivee.slice(5, 7))]).join(', ')} — le rapport du mois est remplacé par le détail des réservations du fichier CSV (il n’est pas compté deux fois).</p>` : ''}
       <p>! Un relevé masqué n’a plus de texte : il ne peut pas être lu. Choisissez la version d’origine.</p>
     </section>
   </main>`;
@@ -300,7 +386,7 @@ PAGES.outrecapdet = function () {
 
 /* ---------- Reporter dans Mes impôts ---------- */
 function reporterSheet() {
-  const an = anCourant(), l = R().sejours.filter(s => s.arrivee.startsWith(an));
+  const an = anCourant(), l = R().sejours.filter(s => !remplace(s) && s.arrivee.startsWith(an));
   const v = { airbnb: somme(l.filter(s => s.plateforme === 'Airbnb'), 'brut'), booking: somme(l.filter(s => s.plateforme === 'Booking'), 'brut') };
   const deja = window.ImpotsAPI?.meuble(an) || {};
   const aff = x => x === '' || x == null ? '—' : eur(Number(x));
@@ -375,7 +461,7 @@ document.addEventListener('change', async e => {
 document.addEventListener('dragover', e => { const d = e.target.closest?.('[data-rc-drop]'); if (d) { e.preventDefault(); d.classList.add('over'); } });
 document.addEventListener('dragleave', e => e.target.closest?.('[data-rc-drop]')?.classList.remove('over'));
 document.addEventListener('drop', e => { const d = e.target.closest?.('[data-rc-drop]'); if (!d) return; e.preventDefault(); d.classList.remove('over'); ajouter(e.dataTransfer.files); });
-window.__recap = { lireBookingXCol, lireBookingX, lireBooking, lireAirbnb, lireCsv, csvTout, ajouter, F };
+window.__recap = { lireCsvPlateforme, lireBookingXCol, lireBookingX, lireBooking, lireAirbnb, lireCsv, csvTout, ajouter, F };
 
 const css = `
 .rc-depot{display:flex;flex-direction:column;gap:10px}.rc-depot .out-drop{margin:0}.rc-etat{margin:0;padding:9px 12px;border-radius:12px;background:#DFF1EA;color:var(--ink);font-size:14px}
