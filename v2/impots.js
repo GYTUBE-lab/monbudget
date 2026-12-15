@@ -406,7 +406,7 @@ function projCarte(d) {
 /* ---------- « Où trouver ce montant ? » : pas à pas Airbnb, Booking, direct (sources : aide Airbnb, aide partenaires Booking) ---------- */
 function ouTrouver(k) {
   const y = an(), e = (n, t) => `<div class="imp-step-x"><span class="imp-num">${n}</span><div><p style="margin:0;color:var(--ink);font-size:15px">${t}</p></div></div>`;
-  const avert = '<p class="tiny" style="margin:0">Les plateformes changent parfois le nom de leurs menus. Si un nom ne correspond pas, cherchez « revenus » ou « relevés » dans leur centre d’aide.</p>';
+  const avert = '<p class="imp-txt">Les plateformes changent parfois le nom de leurs menus. Si un nom ne correspond pas, cherchez « revenus » ou « relevés » dans leur centre d’aide.</p>';
   const P = {
     airbnb: ['Airbnb : trouver le brut', [
       'Sur un ordinateur de préférence, connectez-vous à airbnb.fr avec le compte hôte du bungalow.',
@@ -435,7 +435,7 @@ function ouTrouver(k) {
   if (!P) return;
   let extra = '';
   if (k === 'direct') { const t = fromOperations().direct; if (t > 0) extra = `<p class="imp-note">Dans Mon Budget, les recettes du bungalow de ${y} qui ne citent ni Airbnb ni Booking totalisent <b>${eur(t)}</b>. Si elles correspondent bien aux séjours en direct, sans retenue, vous pouvez recopier ce montant.</p>`; }
-  openSheet(P[0], P[1].map((t, i) => e(i + 1, t)).join('') + (P[2] ? `<p class="small" style="margin:0"><b>À savoir :</b> ${P[2]}</p>` : '') + extra + avert,
+  openSheet(P[0], P[1].map((t, i) => e(i + 1, t)).join('') + (P[2] ? `<p class="imp-txt"><b>À savoir :</b> ${P[2]}</p>` : '') + extra + avert,
     '<button type="button" class="btn full" data-act="close">J’ai compris</button>');
 }
 
@@ -471,9 +471,9 @@ function depensesSheet() {
   const body = DEPENSES.map(([titre, l]) => {
     const vis = l.filter(([k, , , , cond]) => cond !== 'enfants' || enfants || s[k]);
     return vis.length ? `<div class="sec" style="margin:4px 0 -4px">${titre}</div>${vis.map(([k, t, x]) => `<label class="imp-chk imp-dep"><input type="checkbox" name="dep-${k}" ${s[k] ? 'checked' : ''}><span>${t}<span class="tiny" style="display:block;font-weight:500">${x}</span></span></label>`).join('')}` : '';
-  }).join('') + (enfants ? '' : '<p class="tiny" style="margin:0">La garde d’enfant et la scolarité s’affichent si vous indiquez des enfants à charge dans le profil.</p>');
+  }).join('') + (enfants ? '' : '<p class="imp-txt">La garde d’enfant et la scolarité s’affichent si vous indiquez des enfants à charge dans le profil.</p>');
   const foot = `<button type="button" class="btn ghost" style="flex:1" data-act="close">Annuler</button><button type="button" class="btn" style="flex:1" data-act="imp-dep-ok">Valider</button>`;
-  openSheet('Mes dépenses qui réduisent l’impôt', `<p class="small" style="margin:0">Cochez ce que vous avez payé dans l’année. Les montants se remplissent ensuite dans « Estimer mon impôt ».</p>${body}`, foot, {
+  openSheet('Mes dépenses qui réduisent l’impôt', `<p class="imp-txt">Cochez ce que vous avez payé dans l’année. Les montants se remplissent ensuite dans « Estimer mon impôt ».</p>${body}`, foot, {
     'imp-dep-ok': () => {
       const f = sf(), cible = cur(); cible.situations ||= {};
       DEP_LISTE.forEach(([k]) => { const el = f.elements['dep-' + k]; if (el) cible.situations[k] = el.checked; });
@@ -654,7 +654,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-imp-remclo
 
 /* ---------- Styles du module (préfixe imp-) ---------- */
 const css = `
-.imp .imp-year{margin:0 0 10px}.imp-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;font-size:13.5px}.imp-note.warn{background:var(--warn-l);color:var(--warn)}.imp-deps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}.imp-deps li{display:flex;gap:8px;align-items:flex-start;font-weight:600;font-size:15px}.imp-deps svg{flex:none;margin-top:2px;color:var(--teal)}.imp-dep{padding:4px 0}.imp-line .imp-alerte{color:var(--danger);font-weight:700;margin-top:2px}.imp-step-x{display:flex;gap:12px;align-items:flex-start}.imp-step-x .imp-num{flex:none}.imp-step-x p{margin:2px 0 0;font-size:14.5px;line-height:1.45;color:var(--ink)}.imp-txt{margin:0;font-size:14.5px;line-height:1.45;color:var(--ink)}.imp-req{color:var(--warn);font-weight:700;font-size:12px;margin-left:6px}.imp-note .link{display:inline;padding:0;font-size:13.5px}
+.imp .imp-year{margin:0 0 10px}.imp-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;font-size:13.5px}.imp-note.warn{background:var(--warn-l);color:var(--warn)}.imp-deps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}.imp-deps li{display:flex;gap:8px;align-items:flex-start;font-weight:600;font-size:15px}.imp-deps svg{flex:none;margin-top:2px;color:var(--teal)}.imp-dep{padding:4px 0}.imp-line .imp-alerte{color:var(--danger);font-weight:700;margin-top:2px}.imp-step-x{display:flex;gap:12px;align-items:flex-start}.imp-step-x .imp-num{flex:none}.imp-step-x p{margin:2px 0 0;font-size:14.5px;line-height:1.45;color:var(--ink)}.imp-txt{margin:0;font-size:14.5px;line-height:1.45;color:var(--ink)}.imp .tiny,#sheet .imp-dep .tiny{color:var(--ink)!important;font-size:13.5px;line-height:1.4;font-weight:500}.imp .imp-alerte{color:var(--danger)!important}.imp .imp-req{color:var(--warn)!important}.imp-req{color:var(--warn);font-weight:700;font-size:12px;margin-left:6px}.imp-note .link{display:inline;padding:0;font-size:13.5px}
 .imp-bar{height:8px;border-radius:99px;background:var(--teal-l);overflow:hidden;margin:8px 0 4px}.imp-bar i{display:block;height:100%;background:var(--teal);border-radius:99px}
 .imp-steps{display:flex;flex-direction:column;gap:8px;margin:12px 0}
 .imp-step{display:flex;align-items:center;gap:12px;min-height:76px;border:2px solid var(--line);border-radius:18px;background:#fff;padding:10px 12px;text-align:left;font:inherit;color:var(--ink);cursor:pointer}
