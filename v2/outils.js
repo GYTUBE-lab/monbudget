@@ -125,12 +125,12 @@ function zonesAuto(items, type) {
 }
 
 /* État de travail (jamais enregistré) */
-const M = { sel: null, mode: 'outmasque', doc: null, nom: '', type: 'autre', pages: [], zones: [], hist: [], couleur: 'noir', dessin: false, etat: '', occupe: false, work: null };
+const M = { zoom: 1, base: 360, sel: null, mode: 'outmasque', doc: null, nom: '', type: 'autre', pages: [], zones: [], hist: [], couleur: 'noir', dessin: false, etat: '', occupe: false, work: null };
 const NOMS_TYPE = { booking: 'Relevé Booking', airbnb: 'Rapport Airbnb', autre: 'Document' };
 const NOMS_MODELE = { booking: 'relevés Booking', airbnb: 'rapports Airbnb', autre: 'ce type de document' };
 const modeles = () => (store().modeles ||= {});
 
-function vider() { M.doc?.destroy?.(); Object.assign(M, { sel: null, doc: null, nom: '', type: 'autre', pages: [], zones: [], hist: [], dessin: false, etat: '', work: null }); }
+function vider() { M.doc?.destroy?.(); Object.assign(M, { zoom: 1, sel: null, doc: null, nom: '', type: 'autre', pages: [], zones: [], hist: [], dessin: false, etat: '', work: null }); }
 
 const pageOutil = mode => function () {
   if (M.mode !== mode) { vider(); M.mode = mode; }
@@ -152,7 +152,10 @@ const pageOutil = mode => function () {
       <button type="button" class="btn ghost" data-out-act="annuler" ${M.hist.length ? '' : 'disabled'} aria-label="Annuler">${svg('undo', 18)}</button>
       <select data-out-act="couleur" aria-label="Couleur des zones"><option value="noir" ${M.couleur === 'noir' ? 'selected' : ''}>Noir</option><option value="blanc" ${M.couleur === 'blanc' ? 'selected' : ''}>Blanc</option></select>
     </div>
-    <p class="tiny out-aide">${M.dessin ? 'Tracez le rectangle avec le doigt ou la souris.' : 'Cadres verts : zones placées automatiquement. Pour enlever une zone, touchez-la puis touchez ×.'}</p>
+    <div class="out-tools out-zrow"><span class="tiny">Taille de l’aperçu</span>
+      <span class="out-zoom"><button type="button" class="btn ghost" data-out-act="zoom-" ${M.zoom <= ZOOMS[0] ? 'disabled' : ''} aria-label="Réduire">−</button><b>${Math.round(M.zoom * 100)} %</b><button type="button" class="btn ghost" data-out-act="zoom+" ${M.zoom >= ZOOMS.at(-1) ? 'disabled' : ''} aria-label="Agrandir">+</button></span>
+    </div>
+    <p class="tiny out-aide">${M.dessin ? 'Tracez le rectangle avec le doigt ou la souris.' : 'Cadres verts : zones placées automatiquement. Pour enlever une zone, touchez-la puis touchez ×. Agrandissez l’aperçu avec + et faites glisser pour vous déplacer.'}</p>
     <div id="out-host"></div>
     <div class="out-acts">
       <button type="button" class="btn full" data-out-act="imprimer" ${M.occupe ? 'disabled' : ''}>${svg('print', 18, '#fff')} ${mairie ? 'Imprimer pour la mairie' : 'Imprimer'}</button>
@@ -198,21 +201,21 @@ async function ouvrir(file) {
     M.nom = file.name.replace(/\.pdf$/i, '');
     M.doc = await pdfjs.getDocument({ data: octets }).promise;
     M.type = await detecterType();
-    const work = document.createElement('div'); work.className = 'out-work';
-    const largeur = Math.min(document.querySelector('#app main')?.clientWidth || 360, 900) - 4;
+    const work = document.createElement('div'); work.className = 'out-scroll';
+    const inner = document.createElement('div'); inner.className = 'out-work'; work.append(inner);
     for (let n = 1; n <= M.doc.numPages; n++) {
       const page = await M.doc.getPage(n);
-      const [x0, y0, x1, y1] = page.view, w = x1 - x0, h = y1 - y0, ech = largeur / w, dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const vp = page.getViewport({ scale: ech * dpr });
-      const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
-      await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+      const [x0, y0, x1, y1] = page.view, w = x1 - x0, h = y1 - y0;
+      const c = document.createElement('canvas');
       const el = document.createElement('div'); el.className = 'out-page'; el.style.aspectRatio = `${w} / ${h}`;
       el.innerHTML = `<span class="out-num">Page ${n} / ${M.doc.numPages}</span>`; el.append(c);
-      work.append(el);
-      const idx = M.pages.length; M.pages.push({ el, w, h, x0, y0 });
+      inner.append(el);
+      const idx = M.pages.length; M.pages.push({ el, c, w, h, x0, y0 });
       brancherDessin(el, idx);
     }
+    M.base = Math.min(document.querySelector('#app main')?.clientWidth || 360, 900) - 4;
     M.work = work;
+    await rendrePages();
     const auto = await calculerAuto();
     const modele = (modeles()[M.type] || []).filter(z => z.page < M.pages.length).map(z => ({ ...z }));
     M.zones = [...auto, ...modele];
@@ -220,6 +223,21 @@ async function ouvrir(file) {
   } catch (e) {
     console.error(e); vider(); toast('Ce PDF n’a pas pu être ouvert.', 4000);
   } finally { M.occupe = false; render(); }
+}
+
+/* Aperçu : dessiné au zoom choisi, au moins en double résolution pour un texte net */
+const ZOOMS = [1, 1.5, 2, 3];
+async function rendrePages() {
+  const largeur = Math.round(M.base * M.zoom), inner = M.work.querySelector('.out-work');
+  inner.style.width = largeur + 'px';
+  const dpr = Math.min(Math.max(window.devicePixelRatio || 1, 2), 3);
+  for (let n = 0; n < M.pages.length; n++) {
+    const pg = M.pages[n], page = await M.doc.getPage(n + 1);
+    const ech = Math.min(largeur * dpr, 4200) / pg.w, vp = page.getViewport({ scale: ech });
+    const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    pg.c.replaceWith(c); pg.c = c;
+  }
 }
 
 async function calculerAuto() {
@@ -263,7 +281,7 @@ function brancherDessin(el, idx) {
 
 function dessinerZones() {
   if (!M.work) return;
-  M.work.classList.toggle('dessin', M.dessin);
+  M.work.querySelector('.out-work')?.classList.toggle('dessin', M.dessin);
   M.work.querySelectorAll('.out-zone').forEach(z => z.remove());
   M.zones.forEach((z, i) => {
     const d = document.createElement('div'); d.className = 'out-zone ' + z.couleur + (z.auto ? ' auto' : '') + (M.sel === i ? ' sel' : ''); d.dataset.outSel = i;
@@ -274,7 +292,7 @@ function dessinerZones() {
 }
 
 /* Page rendue en image, zones peintes : le texte caché disparaît vraiment */
-async function pageMasquee(n, ech = 2.5) {
+async function pageMasquee(n, ech = 300 / 72) {   // 300 points par pouce : net à l'impression
   const page = await M.doc.getPage(n + 1), vp = page.getViewport({ scale: ech });
   const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
   const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
@@ -332,6 +350,15 @@ document.addEventListener('click', async e => {
   if (M.sel != null && e.target.closest('.out-page')) { M.sel = null; dessinerZones(); }
   const a = e.target.closest('[data-out-act]'); if (!a || a.tagName === 'SELECT') return;
   const act = a.dataset.outAct;
+  if (act === 'zoom+' || act === 'zoom-') {
+    if (M.occupe || !M.doc) return;
+    const i = ZOOMS.indexOf(M.zoom) + (act === 'zoom+' ? 1 : -1); if (i < 0 || i >= ZOOMS.length) return;
+    const sc = M.work.querySelector('.out-scroll') || M.work, fx = sc.scrollWidth ? (sc.scrollLeft + sc.clientWidth / 2) / sc.scrollWidth : 0, fy = (scrollY + innerHeight / 2) / document.documentElement.scrollHeight;
+    M.zoom = ZOOMS[i]; M.occupe = true;
+    try { await rendrePages(); } finally { M.occupe = false; }
+    render(); M.work.scrollLeft = fx * M.work.scrollWidth - M.work.clientWidth / 2; scrollTo(0, fy * document.documentElement.scrollHeight - innerHeight / 2);
+    return;
+  }
   if (act === 'dessin') M.dessin = !M.dessin;
   else if (act === 'annuler') { if (M.hist.length) M.zones = M.hist.pop(); M.sel = null; }
   else if (act === 'effacer') { if (M.zones.length) { M.hist.push(M.zones.map(x => ({ ...x }))); M.zones = []; } }
@@ -385,7 +412,7 @@ const css = `
 .out-head{display:flex;flex-direction:column;gap:2px}.out-head b{color:var(--ink)}.out-etat{color:var(--teal)!important}
 .out-tools{display:flex;gap:8px;margin:12px 0 6px;align-items:stretch}.out-tools .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px}.out-tools .btn:first-child{flex:1}.out-tools select{border-radius:12px;padding:0 10px;font:inherit;border:1px solid var(--line,#ccd);background:var(--card,#fff);color:var(--ink)}
 .out-aide{margin:0 4px 10px}
-.out-work{display:flex;flex-direction:column;gap:22px;margin:16px 0}.out-page{position:relative;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.15);user-select:none;-webkit-user-select:none}
+.out-scroll{overflow-x:auto;margin:10px -4px 16px;padding:22px 4px 4px;-webkit-overflow-scrolling:touch}.out-work{display:flex;flex-direction:column;gap:26px}.out-zoom{display:flex;align-items:center;gap:6px;margin-left:auto}.out-zoom b{min-width:52px;text-align:center;color:var(--ink)}.out-zoom .btn{width:42px;padding:0;font-size:20px}.out-zrow{align-items:center;margin-top:0}.out-zrow .btn{flex:none!important}.out-page{position:relative;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.15);user-select:none;-webkit-user-select:none}
 .out-page canvas{display:block;width:100%;height:100%}.out-num{position:absolute;top:-19px;left:0;font-size:12px;color:var(--ink)}
 .out-work.dessin .out-page{touch-action:none;cursor:crosshair;outline:2px solid var(--teal)}
 @media (pointer:fine){.out-page{cursor:crosshair}}
