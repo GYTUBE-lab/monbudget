@@ -83,9 +83,21 @@ function store() {
   state.impots.annees ||= {};
   return state.impots;
 }
-const an = () => Number(ui.impAn || store().annee || anneeDefaut());
+const an = () => { const st = store(); return Number(ui.impAn || (st.anneeChoisieEn === new Date().getFullYear() ? st.annee : 0) || anneeDefaut()); };   // un choix d'année ne vaut que pour l'année civile où il a été fait
 const blankAnnee = () => ({ foyer: {}, situations: {}, revenus: { meuble: {} }, charges: {}, reductions: {}, pas: {}, docs: {}, avisPrecedent: {} });
-function saved() { const s = store(); const k = String(an()); if (!s.annees[k]) s.annees[k] = blankAnnee(); const y = s.annees[k]; for (const [kk, v] of Object.entries(blankAnnee())) if (!y[kk] || typeof y[kk] !== 'object') y[kk] = v; y.revenus.meuble ||= {}; return y; }
+/* Une nouvelle année reprend le profil de la plus récente année précédente : foyer, revenus et dépenses cochés,
+   classement, versement libératoire. Les montants, documents et prélèvements repartent de zéro. */
+function nouvelleAnnee(s, k) {
+  const y = blankAnnee(), prev = Object.keys(s.annees || {}).filter(x => Number(x) < Number(k)).sort().pop();
+  if (!prev) return y;
+  const p = s.annees[prev];
+  y.foyer = clone(p.foyer); y.situations = clone(p.situations);
+  if (p.revenus?.meuble && 'classe' in p.revenus.meuble) y.revenus.meuble.classe = p.revenus.meuble.classe;
+  if (p.revenus?.micro?.vl != null) y.revenus.micro = { vl: p.revenus.micro.vl };
+  y.reprisDe = prev;
+  return y;
+}
+function saved() { const s = store(); const k = String(an()); if (!s.annees[k]) s.annees[k] = nouvelleAnnee(s, k); const y = s.annees[k]; for (const [kk, v] of Object.entries(blankAnnee())) if (!y[kk] || typeof y[kk] !== 'object') y[kk] = v; y.revenus.meuble ||= {}; return y; }
 const clone = o => JSON.parse(JSON.stringify(o || {}));
 function cur() {                                   // ce qui est affiché et modifié
   if (ui.impDemo) return ui.impDemoData ||= clone(INITIAL_IMPOTS_DATA);
@@ -227,7 +239,7 @@ PAGES.impprofil = function () {
   const d = cur(), couple = ['marie', 'pacse'].includes(d.foyer?.situation);
   const yrs = [['', 'Choisir l’année']]; for (let y = new Date().getFullYear() - 18; y >= 1920; y--) yrs.push([String(y), String(y)]);
   const sit = (k, t, hint) => field('situations.' + k, t, { type: 'check', hint });
-  return top('Mon profil', 'impots') + `<main class="imp">${banner()}
+  return top('Mon profil', 'impots') + `<main class="imp">${banner()}${d.reprisDe && !ui.impDemo ? `<p class="imp-note">Profil repris de ${d.reprisDe} : vérifiez qu’il est toujours juste. Les montants repartent de janvier.</p>` : ''}
     <div class="sec">Mon foyer au 31 décembre ${an()}</div><section class="card imp-form">
       ${field('foyer.naissance', 'Mon année de naissance <span class="imp-req">obligatoire</span>', { type: 'select', options: yrs, hint: C.num(d.foyer?.naissance) > 1900 ? '' : '<span class="imp-req">À remplir : elle change le calcul.</span>' })}
       ${field('foyer.situation', 'Ma situation de famille', { type: 'select', options: [['', '—'], ['celibataire', 'Célibataire'], ['marie', 'Marié(e)'], ['pacse', 'Pacsé(e)'], ['divorce', 'Divorcé(e) ou séparé(e)'], ['veuf', 'Veuf(ve)']] })}
@@ -312,6 +324,19 @@ function suiviHint(path) {
   return `Repris de Mon Budget : opérations depuis le 1er janvier, mis à jour à chaque saisie.`;
 }
 
+/* Recettes du meublé des deux années précédentes : reprises des montants saisis dans le module pour ces années,
+   une seule fois par case (une case vidée à la main reste vide). */
+function remplirAnterieures() {
+  if (ui.impDemo || ui.impSim) return;
+  const st = store(), d = saved(), m = d.revenus.meuble ||= {}; d.antRempli ||= {}; let change = false;
+  [['recettesN1', 1], ['recettesN2', 2]].forEach(([k, n]) => {
+    if (d.antRempli[k] || String(m[k] ?? '') !== '') return;
+    const pm = st.annees?.[String(an() - n)]?.revenus?.meuble, t = pm ? C.num(pm.airbnb) + C.num(pm.booking) + C.num(pm.direct) : 0;
+    if (t > 0) { m[k] = Math.round(t); d.antRempli[k] = an() - n; change = true; }
+  });
+  if (change) save();
+}
+
 /* ---------- Estimation en cours d'année : projection sur 12 mois (année en cours seulement) ----------
    Les revenus réguliers et le prélèvement à la source sont ramenés à 12 mois ; la location reçoit les
    réservations prévues, saisies à la main ; les dépenses et les placements restent ceux saisis.
@@ -319,7 +344,8 @@ function suiviHint(path) {
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const projPossible = () => an() === new Date().getFullYear();
 const projMois = d => { const v = Math.floor(C.num(d.projection?.mois)); return v >= 1 && v <= 12 ? v : Math.max(1, new Date().getMonth()); };
-const projActive = d => projPossible() && d.projection?.on === true;
+const projJanvier = () => projPossible() && new Date().getMonth() === 0;
+const projActive = d => projPossible() && !projJanvier() && d.projection?.on === true;
 function projeter(e, d) {
   const f = 12 / projMois(d), x = v => (C.num(v) ? Math.round(C.num(v) * f) : v);
   const rev = { ...e.revenus }, pas = { ...(e.pas || {}) };
@@ -332,6 +358,7 @@ function projeter(e, d) {
 const entreeCalc = d => (projActive(d) ? projeter(entreeDe(d), d) : entreeDe(d));
 function projCarte(d) {
   if (!projPossible()) return '';
+  if (projJanvier()) return `<div class="sec">Estimation en cours d’année</div><section class="card"><p class="tiny" style="margin:0">Pas encore de mois complet : la projection sera utile à partir de février.</p></section>`;
   const on = projActive(d), mo = projMois(d), m = d.revenus?.meuble || {}, s = d.situations || {};
   if (on && !d.projection.mois) d.projection.mois = String(mo);   // le choix affiché = celui utilisé
   const reste = 12 - mo, n1 = C.num(m.recettesN1);
@@ -426,7 +453,7 @@ function resultCard(r, titre) {
   return `<section class="imp-res"><span>${titre}</span><b>${esc(r.soldeTexte)}</b><span>Impôt sur le revenu ${eurS(r.impotNet)}${r.ps ? ` · ${g('ps', 'prélèvements sociaux')} ${eur(r.ps)}` : ''} · ${g('tmi', 'taux marginal')} ${Math.round(r.tmi * 100)} %</span></section>`;
 }
 PAGES.impcalc = function () {
-  autoConfig(saved()); suivreOperations();
+  autoConfig(saved()); suivreOperations(); remplirAnterieures();
   const d = cur(), s = d.situations || {}, couple = ['marie', 'pacse'].includes(d.foyer?.situation), m = d.revenus?.meuble || {};
   const E = entreeCalc(d), mm = E.revenus.meuble || {}, proj = projActive(d);
   const r = C.calculer(E, an());
@@ -458,7 +485,7 @@ PAGES.impcalc = function () {
       <p class="tiny" style="margin:0"><b>À saisir à la main</b> : Mon Budget garde ce qui a été versé (le ${g('net', 'net')}), alors que la déclaration demande le ${g('brut', 'brut')}. « Reprendre mes opérations » ne remplit pas ces cases.</p>${field('revenus.meuble.airbnb', 'Airbnb : brut du récapitulatif annuel', { hint: '<button type="button" class="link" data-imp-act="ou" data-imp-ou="airbnb">Où trouver ce montant ?</button>' })}${field('revenus.meuble.booking', 'Booking : brut du récapitulatif annuel', { hint: '<button type="button" class="link" data-imp-act="ou" data-imp-ou="booking">Où trouver ce montant ?</button>' })}${field('revenus.meuble.direct', 'En direct : total payé par les voyageurs', { hint: 'Tout ce que les voyageurs en direct ont payé dans l’année, ménage compris. <button type="button" class="link" data-imp-act="ou" data-imp-ou="direct">Où trouver ce montant ?</button>' })}
       <p class="tiny" style="margin:0">On déclare le brut (ménage compris), pas le ${g('net', 'net versé')}. Case ${g('5ng', m.classe === true ? '5NG' : m.classe === false ? '5NH' : '5NG ou 5NH')}, ${g('microbic', 'régime micro-BIC')}.</p>
       ${r.plafondMeuble ? `<div class="imp-bar"><i style="width:${Math.min(100, Math.round(r.recettesMeuble / r.plafondMeuble * 100))}%"></i></div><p class="tiny" style="margin:0">${eur(r.recettesMeuble)} sur ${eur(r.plafondMeuble)} (plafond du régime simple)</p>` : ''}
-      ${r.plafondMeuble && (r.recettesMeuble > r.plafondMeuble * 0.8 || String(m.recettesN1 ?? '') !== '' || String(m.recettesN2 ?? '') !== '') ? `<p class="tiny" style="margin:4px 0 0"><b>Le régime simple ne s’arrête qu’après deux années de suite au-dessus du plafond</b> (ensuite, c’est le ${g('regimereel', 'régime réel')} ; en cas de doute, le ${g('sie', 'SIE')} répond gratuitement). Indiquez les recettes brutes des années précédentes (toutes plateformes) pour le vérifier :</p>${field('revenus.meuble.recettesN1', `Recettes brutes de ${an() - 1}`, { ph: '' })}${field('revenus.meuble.recettesN2', `Recettes brutes de ${an() - 2}`, { ph: '' })}` : ''}
+      ${r.plafondMeuble && (r.recettesMeuble > r.plafondMeuble * 0.8 || String(m.recettesN1 ?? '') !== '' || String(m.recettesN2 ?? '') !== '') ? `<p class="tiny" style="margin:4px 0 0"><b>Le régime simple ne s’arrête qu’après deux années de suite au-dessus du plafond</b> (ensuite, c’est le ${g('regimereel', 'régime réel')} ; en cas de doute, le ${g('sie', 'SIE')} répond gratuitement). Indiquez les recettes brutes des années précédentes (toutes plateformes) pour le vérifier :</p>${field('revenus.meuble.recettesN1', `Recettes brutes de ${an() - 1}`, { ph: '', hint: saved().antRempli?.recettesN1 ? `Reprises de vos montants ${an() - 1} dans ce module.` : '' })}${field('revenus.meuble.recettesN2', `Recettes brutes de ${an() - 2}`, { ph: '', hint: saved().antRempli?.recettesN2 ? `Reprises de vos montants ${an() - 2} dans ce module.` : '' })}` : ''}
       ${m.classe !== true ? `<button type="button" class="btn ghost full" data-imp-go="impclasse">Comment faire classer mon meublé ?</button>` : ''}
     </section>` : ''}
     ${DEP_LISTE.some(([k]) => s[k]) ? `<div class="sec">Dépenses qui réduisent l’impôt</div><section class="card imp-form">
@@ -561,7 +588,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   const el = e.target;
-  if (el.matches('[data-imp-act="year"]')) { ui.impAn = Number(el.value); store().annee = ui.impAn; persist(); render(); return; }
+  if (el.matches('[data-imp-act="year"]')) { ui.impAn = Number(el.value); store().annee = ui.impAn; store().anneeChoisieEn = new Date().getFullYear(); persist(); render(); return; }
   if (el.matches('[data-imp-import]') && el.files[0]) {
     el.files[0].text().then(txt => { try { const j = JSON.parse(txt); const imp = j.impots || j; if (!imp || typeof imp !== 'object' || typeof imp.annees !== 'object') throw Error(); if (!confirm('Remplacer vos données impôts par celles du fichier ? Vos opérations ne changent pas.')) return; state.impots = imp; save(); render(); toast('Données impôts importées.'); } catch { alert('Ce fichier ne contient pas de données impôts de Mon Budget.'); } });
     return;
