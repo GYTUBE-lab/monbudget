@@ -28,6 +28,15 @@ const top = (title, backTo) => `<div class="page-top"><div class="row"><button c
 /* ---------- Données ---------- */
 const R = () => { const r = (state.recap ||= {}); r.sejours ||= []; r.fichiers ||= {}; return r; };
 const cle = s => s.plateforme + '|' + s.reference + '|' + s.arrivee + '|' + s.type;
+const pareil = (a, b) => a.plateforme === b.plateforme && (cle(a) === cle(b) || (a.arrivee === b.arrivee && a.depart === b.depart && Math.abs((a.net || 0) - (b.net || 0)) < 0.01 && /annul/i.test(a.type) === /annul/i.test(b.type)));
+const vraiNum = s => /^\d{6,}$/.test(String(s.reference || ''));
+/* Fusionne un séjour lu deux fois (relevé + page de versement) : on garde les renseignements les plus complets */
+function fusion(a, b) { if (!vraiNum(a) && vraiNum(b)) a.reference = b.reference; if (!a.client && b.client) a.client = b.client; if (!a.paiement && b.paiement) a.paiement = b.paiement; return a; }
+function nettoyer(r) {   // enlève les doublons déjà enregistrés
+  const garde = []; let n = 0;
+  for (const s of r.sejours) { const d = garde.find(g => pareil(g, s)); if (d) { fusion(d, s); n++; } else garde.push(s); }
+  r.sejours = garde; return n;
+}
 const F = { an: null, mois: 'tout', site: 'tout', msgs: [] };         // filtres et messages (non enregistrés)
 const moisDe = s => s.arrivee.slice(0, 7);
 
@@ -142,19 +151,24 @@ function lireBookingXCol(pages, source) {
     const bornes = cols.slice(1).map((c, k) => (cols[k].x1 + c.x0) / 2);
     const colDe = it => { const cx = it.x + it.w / 2; let k = 0; while (k < bornes.length && cx > bornes[k]) k++; return cols[k]; };
     const bas = Math.min(...tete.map(it => it.y)) - 1;
-    const tots = items.filter(it => /^Totau/i.test(it.s) && it.y < bas).map(it => it.y);
+    const uniq = ys => ys.filter((y, i) => ys.findIndex(z => Math.abs(z - y) < 2) === i);
+    const tots = uniq(items.filter(it => /^Totau/i.test(it.s) && it.y < bas).map(it => it.y));
     // versements (« En cours », « Payé »…) : leur date est la 1re date de leur ligne
     const vers = items.filter(it => /^(En cours|Pay[ée]|Envoy[ée]|Programm[ée])/i.test(it.s)).map(st => {
       const d = items.filter(o => Math.abs(o.y - st.y) < 4 && o.x < st.x && reDateIn.test(o.s)).sort((a, b) => a.x - b.x)[0];
       const m = d && d.s.match(reDateIn); return { y: st.y, date: m ? iso(m[1], m[2], m[3]) : null }; });
     // une réservation = une date dans la colonne Arrivée, sous les titres et avant la ligne « Totaux »
-    const ancres = items.filter(it => it.y < bas && colDe(it) === cA && reDate.test(it.s) && !tots.some(t => it.y < t + 2 && it.y > t - 2)).sort((a, b) => b.y - a.y);
+    const ancres = items.filter(it => it.y < bas && colDe(it) === cA && reDate.test(it.s) && !tots.some(t => it.y < t + 2 && it.y > t - 2)).sort((a, b) => b.y - a.y)
+      .filter((a, i, l) => !l.slice(0, i).some(b => Math.abs(b.y - a.y) < 2));
     diag.dates += ancres.length;
     ancres.forEach((a, k) => {
       const haut = k ? (ancres[k - 1].y + a.y) / 2 : bas, tot = tots.filter(t => t < a.y).sort((x, y) => y - x)[0];
       const basR = k < ancres.length - 1 ? Math.max((ancres[k + 1].y + a.y) / 2, tot ?? -Infinity) : (tot ?? a.y - 3 * a.h) + 2;
       const cases = {};
-      for (const it of items.filter(it => it.y <= haut && it.y > basR).sort((p, q) => q.y - p.y || p.x - q.x)) { const c = colDe(it); if (c?.r) (cases[c.r] ||= []).push(it.s); }
+      const vus = [];
+      for (const it of items.filter(it => it.y <= haut && it.y > basR).sort((p, q) => q.y - p.y || p.x - q.x)) {
+        if (vus.some(v => v.s === it.s && Math.abs(v.x - it.x) < 2 && Math.abs(v.y - it.y) < 2)) continue; vus.push(it);
+        const c = colDe(it); if (c?.r) (cases[c.r] ||= []).push(it.s); }
       const t = r => (cases[r] || []).join(' ').trim();
       const da = t('arr').match(reDateIn), dd = t('dep').match(reDateIn); if (!da || !dd) return;
       const montant = val(t('montant')), net = val(t('net')); if (montant == null || net == null) return;
@@ -185,7 +199,7 @@ async function ajouter(files) {
       else if (/Informations de versement/.test(txt) && /Nom du client/.test(txt) && /Commission/.test(txt)) { res = lireBookingXCol(textePdf.pages, f.name); const diag = res.diag; if (!res.sejours.length) { res = lireBookingX(txt, f.name); res.diag = diag; } type = 'Booking (extranet)'; }
       if (!res || !res.sejours.length) { F.msgs.push({ ok: false, t: res ? `${f.name} : aucune réservation lisible. Si c’est une copie masquée, choisissez la version d’origine.` + (res.diag ? ` (pour le dépannage : colonnes vues « ${res.diag.titres.join(' | ') || 'aucune'} », dates d’arrivée trouvées : ${res.diag.dates})` : '') : `${f.name} : pas un relevé Booking, une page de versement Booking ni un rapport Airbnb.` }); continue; }
       let nouv = 0;
-      for (const s of res.sejours) { const k = cle(s), j = r.sejours.findIndex(x => cle(x) === k); if (j < 0) { r.sejours.push(s); nouv++; } }
+      for (const s of res.sejours) { const d = r.sejours.find(x => pareil(x, s)); if (d) fusion(d, s); else { r.sejours.push(s); nouv++; } }
       const ecart = res.controle && Math.abs(res.controle.attendu - res.controle.lu) > 0.02;
       r.fichiers[f.name] = { type, lu: today(), lignes: res.sejours.length, ecart: !!ecart, multi: res.sejours.some(s => s.multi) };
       total += nouv;
@@ -194,8 +208,10 @@ async function ajouter(files) {
         + (res.sejours.some(s => s.multi) ? ' — rapport sur plusieurs mois' : '') + (nouv ? '' : ' (déjà lu)') });
     } catch (e) { console.error(e); F.msgs.push({ ok: false, t: `${f.name} : lecture impossible.` }); }
   }
+  const doublons = nettoyer(r);
   r.sejours.sort((a, b) => a.arrivee.localeCompare(b.arrivee) || a.plateforme.localeCompare(b.plateforme));
-  if (total) { save(); const ans = [...new Set(r.sejours.map(s => s.arrivee.slice(0, 4)))].sort(); if (!F.an || !ans.includes(F.an)) F.an = ans.at(-1); }
+  if (doublons) F.msgs.push({ ok: true, t: `${doublons} doublon${doublons > 1 ? 's' : ''} retiré${doublons > 1 ? 's' : ''} (même séjour lu dans deux documents).` });
+  if (total || doublons) { save(); const ans = [...new Set(r.sejours.map(s => s.arrivee.slice(0, 4)))].sort(); if (!F.an || !ans.includes(F.an)) F.an = ans.at(-1); }
   toast(total ? `${total} séjour${total > 1 ? 's' : ''} ajouté${total > 1 ? 's' : ''}.` : 'Rien de nouveau.', 3000);
   render();
 }
@@ -349,10 +365,11 @@ document.addEventListener('change', async e => {
     const l = lireCsv(await f.text());
     if (!l) { toast('Ce fichier n’est pas un récapitulatif reconnu.', 3500); return; }
     const r = R(); let n = 0;
-    for (const s of l) if (!r.sejours.some(x => cle(x) === cle(s))) { r.sejours.push(s); n++; }
+    for (const s of l) { const d = r.sejours.find(x => pareil(x, s)); if (d) fusion(d, s); else { r.sejours.push(s); n++; } }
+    const dbl = nettoyer(r);
     r.sejours.sort((a, b) => a.arrivee.localeCompare(b.arrivee));
     r.fichiers[f.name] = { type: 'CSV', lu: today(), lignes: l.length, ecart: false };
-    if (n) save(); F.an = null; toast(n ? `${n} ligne${n > 1 ? 's' : ''} reprise${n > 1 ? 's' : ''} du fichier.` : 'Tout était déjà dans le récapitulatif.', 3500); render();
+    if (n || dbl) save(); F.an = null; toast(n ? `${n} ligne${n > 1 ? 's' : ''} reprise${n > 1 ? 's' : ''} du fichier.` : 'Tout était déjà dans le récapitulatif.', 3500); render();
   }
 });
 document.addEventListener('dragover', e => { const d = e.target.closest?.('[data-rc-drop]'); if (d) { e.preventDefault(); d.classList.add('over'); } });
