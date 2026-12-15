@@ -90,12 +90,13 @@ function zonesAuto(items, type, page = {}) {
      Masqués : numéro de réservation, nom du client, montant (brut), commission, frais, net, et les totaux de ces colonnes.
      Visibles : type, dates, prestataire, devise, taxe de séjour. */
   if (type === 'booking' || type === 'bookingx') {
-    const com = items.find(it => /^Commission$/i.test(s(it)));
+    const com = items.find(it => /^Commission\b/i.test(s(it)));
     if (com) {
       const yH = Y(com), ht = H(com);
-      const dessous = items.filter(it => Y(it) < yH - 2 && /^\d{1,2}(er)? [a-zéû]+\.? \d{4}$/i.test(s(it)));   // dates des séjours : 1re ligne du tableau
-      const y1re = dessous.length ? Math.max(...dessous.map(Y)) : yH - ht * 1.6;
-      const tete = items.filter(it => Y(it) > y1re + ht * 0.9 && Y(it) < yH + ht * 4.5);
+      // les titres de colonnes : seulement des mots connus (un nom de client sur deux lignes n'en fait jamais partie)
+      const TITRE = /^(type|num[ée]ro( de)?|r[ée]servation|nom( du)?( client)?|client|arriv[ée]e|d[ée]part|prestataire( de)?|paiement|devise|montant( brut| net)?|taxe( de)?( s[ée]jour)?|s[ée]jour|commission|frais( de)?|service( de)?( paiement)?|net)\W*$/i;
+      const tete = items.filter(it => Y(it) > yH - ht * 2.2 && Y(it) < yH + ht * 4.5 && TITRE.test(s(it)));
+      const y1re = Math.min(...tete.map(Y)) - ht * 0.4;                 // sous la dernière ligne des titres : le tableau
       const cols = [];
       for (const it of [...tete].sort((a, b) => Y(b) - Y(a))) {
         const x0 = X(it), x1 = x0 + it.width;
@@ -104,15 +105,17 @@ function zonesAuto(items, type, page = {}) {
         else cols.push({ x0, x1, cx: (x0 + x1) / 2, t: s(it) });
       }
       cols.sort((a, b) => a.cx - b.cx);
-      const cache = c => /num[ée]ro|r[ée]servation|nom|client|brut|^montant$|\bnet\b|commission|frais|service/i.test(c.t) && !/taxe|s[ée]jour|prestataire|devise|^type$|arriv|d[ée]part/i.test(c.t);
+      const cache = c => /num[ée]ro|r[ée]servation|nom|client|brut|montant|\bnet\b|commission|frais|service/i.test(c.t) && !/taxe|s[ée]jour|prestataire|devise|^type$|arriv|d[ée]part/i.test(c.t);
       const bornes = cols.slice(1).map((c, k) => (cols[k].x1 + c.x0) / 2);       // frontières entre colonnes
       const fins = items.filter(it => /^(Montant total|Paiement net)/i.test(s(it)));
       const fin = fins.length ? Math.min(...fins.map(Y)) - ht : -Infinity;
+      const yTot = items.filter(it => /^Totau/i.test(s(it))).map(Y);
       if (cols.some(cache)) {
         for (const it of items) {
           const y = Y(it), t = s(it);
-          if (!t || y > y1re + ht * 0.9 || y < fin) continue;
-          if (/^(Totaux|Montant total|Paiement net)/i.test(t)) continue;
+          if (!t || y > y1re || y < fin) continue;
+          if (/^(Totau|Montant total|Paiement net)/i.test(t)) continue;
+          if (!montant(t) && yTot.some(v => Math.abs(v - y) < 2) && X(it) < (cols[2]?.x0 ?? Infinity)) continue;   // « Totaux ( EUR ) » reste lisible
           const ix0 = X(it), ix1 = ix0 + it.width;
           const parts = cols.map((c, k) => ({ c, a0: Math.max(ix0, k ? bornes[k - 1] : -Infinity), a1: Math.min(ix1, k < bornes.length ? bornes[k] : Infinity) })).filter(p => p.a1 - p.a0 > 0.5);
           if (!parts.length) continue;
