@@ -82,7 +82,8 @@ function zonesAuto(items, type, page = {}) {
     return { x: x + it.width * d - g, y: it.transform[5] - M - 1, w: it.width * (f - d) + g + M, h: h + 2 * M + 1 }; };
   const s = it => it.str.trim(), X = it => it.transform[4], Y = it => it.transform[5], H = it => it.height || Math.abs(it.transform[3]) || 8;
   const large = it => { const z = boite(it); z.x -= 2; z.w += 4; z.y -= 2; z.h += 4; return z; };
-  const montant = t => RE_MONTANT.test(t) && !/[a-zA-Z]{3,}/.test(t);
+  // un montant peut être suivi de sa devise en lettres (« 308,77 $ USD », « 12,00 EUR ») : les codes de devise ne comptent pas comme du texte
+  const montant = t => RE_MONTANT.test(t) && !/[a-zA-Z]{3,}/.test(t.replace(/\b(EUR|USD|GBP|CHF|CAD|XCD|ANG)\b/g, ''));
 
   /* ---- Booking (relevé du paiement PDF, ou page « Informations de versement » de l'extranet) : tableau par colonnes ----
      Les titres tiennent sur 1 à 3 lignes (« Frais de / service de / paiement ») ; on regroupe les morceaux par colonne.
@@ -170,7 +171,7 @@ function zonesAuto(items, type, page = {}) {
         const c = (zonesAuto._ctx ||= document.createElement('canvas').getContext('2d'));
         c.font = '10px Arial'; const frac = c.measureText(t.slice(0, i)).width / c.measureText(t).width;
         zones.push(boite(it, frac, 1)); continue; }
-      if (t.length > 20 || !montant(t)) continue;
+      if (t.length > 26 || !montant(t)) continue;
       if (garde(it)) continue;
       zones.push(large(it));
     }
