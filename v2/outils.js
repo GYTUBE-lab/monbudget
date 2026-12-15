@@ -226,7 +226,7 @@ const pageOutil = mode => function () {
     <div class="out-tools out-zrow"><span class="tiny">Taille de l’aperçu</span>
       <span class="out-zoom"><button type="button" class="btn ghost" data-out-act="zoom-" ${M.zoom <= ZOOMS[0] ? 'disabled' : ''} aria-label="Réduire">−</button><b>${Math.round(M.zoom * 100)} %</b><button type="button" class="btn ghost" data-out-act="zoom+" ${M.zoom >= ZOOMS.at(-1) ? 'disabled' : ''} aria-label="Agrandir">+</button></span>
     </div>
-    <p class="tiny out-aide">${M.dessin ? 'Tracez le rectangle avec le doigt ou la souris.' : 'Cadres verts : zones placées automatiquement. Pour enlever une zone, touchez-la puis touchez ×. Agrandissez l’aperçu avec + et faites glisser pour vous déplacer.'}</p>
+    <p class="tiny out-aide">${M.dessin ? 'Tracez le rectangle avec le doigt ou la souris.' : 'Cadres verts : zones placées automatiquement. Touchez une zone pour la choisir : faites-la glisser pour la déplacer, tirez le carré rouge pour l’agrandir, touchez × pour l’enlever. Une zone tracée couvre toujours les caractères entiers qu’elle touche.'}</p>
     <div id="out-host"></div>
     <div class="out-acts">
       <button type="button" class="btn full" data-out-act="imprimer" ${M.occupe ? 'disabled' : ''}>${svg('print', 18, '#fff')} ${mairie ? 'Imprimer pour la mairie' : 'Imprimer'}</button>
@@ -288,6 +288,7 @@ async function ouvrir(file) {
     M.base = Math.min(document.querySelector('#app main')?.clientWidth || 360, 900) - 4;
     M.work = work;
     await rendrePages();
+    await lireTextes();
     const auto = await calculerAuto();
     const modele = (modeles()[M.type] || []).filter(z => z.page < M.pages.length).map(z => ({ ...z }));
     M.zones = [...auto, ...modele];
@@ -324,12 +325,47 @@ async function calculerAuto() {
   return res;
 }
 
+/* Positions des textes de chaque page (en fractions de la page), pour ajuster les zones tracées à la main */
+async function lireTextes() {
+  for (let n = 0; n < M.pages.length; n++) {
+    const pg = M.pages[n], items = (await (await M.doc.getPage(n + 1)).getTextContent()).items.filter(i => i.str.trim());
+    pg.boites = items.map(it => { const hi = it.height || Math.abs(it.transform[3]) || 8, X = it.transform[4] - pg.x0, Y = it.transform[5] - pg.y0;
+      return { x0: X / pg.w, x1: (X + it.width) / pg.w, y0: 1 - (Y + hi) / pg.h, y1: 1 - (Y - hi * 0.28) / pg.h, str: it.str }; });
+  }
+}
+/* Une zone tracée à la main est agrandie pour couvrir entièrement les lettres et les chiffres qu'elle touche :
+   toute la hauteur de la ligne, et jusqu'au bord du caractère coupé (jamais un demi-chiffre). */
+function ajuster(z) {
+  const pg = M.pages[z.page]; if (!pg?.boites) return z;
+  const mx = 1.5 / pg.w, my = 1.5 / pg.h;
+  let x0 = z.x, x1 = z.x + z.w, y0 = z.y, y1 = z.y + z.h;
+  const c = (ajuster._ctx ||= document.createElement('canvas').getContext('2d')); c.font = '10px Arial';
+  for (const b of pg.boites) {
+    const hy = Math.min(y1, b.y1) - Math.max(y0, b.y0), hx = Math.min(x1, b.x1) - Math.max(x0, b.x0);
+    if (hy <= (b.y1 - b.y0) * 0.15 || hx <= 0) continue;          // la zone ne touche pas vraiment ce texte
+    const L = b.x1 - b.x0, tot = c.measureText(b.str).width || 1;
+    const bords = [0]; for (let k = 1; k <= b.str.length; k++) bords.push(c.measureText(b.str.slice(0, k)).width / tot);
+    const g = (Math.max(x0, b.x0) - b.x0) / L, d = (Math.min(x1, b.x1) - b.x0) / L;
+    const gk = bords.filter(v => v <= g + 1e-6).at(-1) ?? 0, dk = bords.find(v => v >= d - 1e-6) ?? 1;
+    x0 = Math.min(x0, b.x0 + gk * L - (gk === 0 ? mx : 0)); x1 = Math.max(x1, b.x0 + dk * L + (dk === 1 ? mx : 0));
+    y0 = Math.min(y0, b.y0 - my); y1 = Math.max(y1, b.y1 + my);
+  }
+  return { ...z, x: Math.max(0, x0), y: Math.max(0, y0), w: Math.min(1, x1) - Math.max(0, x0), h: Math.min(1, y1) - Math.max(0, y0) };
+}
+
 function brancherDessin(el, idx) {
-  let depart = null, cadre = null;
+  let depart = null, cadre = null, glisse = null;
   const pos = ev => { const r = el.getBoundingClientRect();
     return { x: Math.min(Math.max(ev.clientX - r.left, 0), r.width) / r.width, y: Math.min(Math.max(ev.clientY - r.top, 0), r.height) / r.height }; };
   el.addEventListener('pointerdown', ev => {
     if (ev.button !== 0 || ev.target.closest('.out-x')) return;
+    const zs = ev.target.closest('.out-zone.sel');
+    if (zs && !M.dessin) {                                       // zone choisie : la déplacer, ou l'agrandir par sa poignée
+      ev.preventDefault(); el.setPointerCapture(ev.pointerId);
+      const i = Number(zs.dataset.outSel);
+      glisse = { i, el: zs, mode: ev.target.closest('.out-poignee') ? 'taille' : 'deplace', p: pos(ev), z: { ...M.zones[i] }, bouge: false };
+      return;
+    }
     if (!M.dessin && ev.target.closest('.out-zone')) return;   // toucher une zone la sélectionne (voir « click »)
     if (!M.dessin && ev.pointerType !== 'mouse') return;      // au doigt : on fait défiler, sauf en mode « Ajouter une zone »
     ev.preventDefault();
@@ -337,18 +373,35 @@ function brancherDessin(el, idx) {
     cadre = document.createElement('div'); cadre.className = 'out-encours'; el.append(cadre);
   });
   el.addEventListener('pointermove', ev => {
+    if (glisse) {
+      const p = pos(ev), dx = p.x - glisse.p.x, dy = p.y - glisse.p.y, z = glisse.z;
+      if (Math.abs(dx) + Math.abs(dy) > 0.003) glisse.bouge = true;
+      const n = glisse.mode === 'deplace'
+        ? { x: Math.min(Math.max(z.x + dx, 0), 1 - z.w), y: Math.min(Math.max(z.y + dy, 0), 1 - z.h), w: z.w, h: z.h }
+        : { x: z.x, y: z.y, w: Math.max(0.005, Math.min(z.w + dx, 1 - z.x)), h: Math.max(0.004, Math.min(z.h + dy, 1 - z.y)) };
+      glisse.n = n; Object.assign(glisse.el.style, { left: n.x * 100 + '%', top: n.y * 100 + '%', width: n.w * 100 + '%', height: n.h * 100 + '%' });
+      return;
+    }
     if (!depart) return; const p = pos(ev);
     Object.assign(cadre.style, { left: Math.min(p.x, depart.x) * 100 + '%', top: Math.min(p.y, depart.y) * 100 + '%', width: Math.abs(p.x - depart.x) * 100 + '%', height: Math.abs(p.y - depart.y) * 100 + '%' });
   });
   const fin = ev => {
+    if (glisse) {
+      const g = glisse; glisse = null;
+      if (!g.bouge || !g.n) return;
+      M.ignoreClic = true; setTimeout(() => { M.ignoreClic = false; }, 0);
+      M.hist.push(M.zones.map(x => ({ ...x })));
+      M.zones[g.i] = ajuster({ ...M.zones[g.i], ...g.n, auto: false });
+      render(); return;
+    }
     if (!depart) return; const p = pos(ev); cadre.remove();
     const z = { page: idx, x: Math.min(p.x, depart.x), y: Math.min(p.y, depart.y), w: Math.abs(p.x - depart.x), h: Math.abs(p.y - depart.y), couleur: M.couleur };
     depart = null;
-    if (z.w * el.clientWidth < 4 || z.h * el.clientHeight < 4) return;
-    M.hist.push(M.zones.map(x => ({ ...x }))); M.zones.push(z); M.dessin = false; M.sel = null; render();
+    if (z.w * el.clientWidth < 4 && z.h * el.clientHeight < 4) return;   // simple toucher
+    M.hist.push(M.zones.map(x => ({ ...x }))); M.zones.push(ajuster(z)); M.dessin = false; M.sel = M.zones.length - 1; render();
   };
   el.addEventListener('pointerup', fin);
-  el.addEventListener('pointercancel', () => { depart = null; cadre?.remove(); });
+  el.addEventListener('pointercancel', () => { depart = null; glisse = null; cadre?.remove(); dessinerZones(); });
 }
 
 function dessinerZones() {
@@ -359,7 +412,9 @@ function dessinerZones() {
     const d = document.createElement('div'); d.className = 'out-zone ' + z.couleur + (z.auto ? ' auto' : '') + (M.sel === i ? ' sel' : ''); d.dataset.outSel = i;
     Object.assign(d.style, { left: z.x * 100 + '%', top: z.y * 100 + '%', width: z.w * 100 + '%', height: z.h * 100 + '%' });
     const x = document.createElement('button'); x.type = 'button'; x.className = 'out-x'; x.textContent = '×'; x.setAttribute('aria-label', 'Enlever cette zone'); x.dataset.outZone = i;
-    d.append(x); M.pages[z.page]?.el.append(d);
+    d.append(x);
+    if (M.sel === i) { const h = document.createElement('span'); h.className = 'out-poignee'; h.setAttribute('aria-hidden', 'true'); d.append(h); }
+    M.pages[z.page]?.el.append(d);
   });
 }
 
@@ -383,7 +438,7 @@ async function genererPdf() {
   sortie.setTitle(M.nom + ' (masqué)'); sortie.setProducer('Mon Budget'); sortie.setCreator('Mon Budget');
   return await sortie.save();
 }
-window.__outils = { M, genererPdf, zonesAuto, ouvrir };   // pour les essais automatiques
+window.__outils = { M, genererPdf, zonesAuto, ouvrir, ajuster };   // pour les essais automatiques
 
 async function imprimer() {
   const pa = document.getElementById('printArea'); pa.innerHTML = '';
@@ -417,6 +472,7 @@ document.addEventListener('click', async e => {
   if (go) { ui.tab = 'plus'; ui.page = go.dataset.outGo; render(); scrollTo(0, 0); return; }
   const zx = e.target.closest('[data-out-zone]');
   if (zx) { e.preventDefault(); M.hist.push(M.zones.map(x => ({ ...x }))); M.zones.splice(Number(zx.dataset.outZone), 1); M.sel = null; render(); return; }
+  if (M.ignoreClic && e.target.closest('.out-page')) return;
   const zs = e.target.closest('[data-out-sel]');
   if (zs && !M.dessin) { const i = Number(zs.dataset.outSel); M.sel = M.sel === i ? null : i; dessinerZones(); return; }
   if (M.sel != null && e.target.closest('.out-page')) { M.sel = null; dessinerZones(); }
@@ -490,7 +546,7 @@ const css = `
 @media (pointer:fine){.out-page{cursor:crosshair}}
 .out-zone{position:absolute;border:1.5px dashed #2563eb}.out-zone.noir{background:#000}.out-zone.blanc{background:#fff}.out-zone.auto{border-color:#16a34a}
 .out-zone.sel{outline:3px solid #dc2626;outline-offset:1px;z-index:2}.out-x{display:none;position:absolute;top:-30px;right:-6px;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:#dc2626;color:#fff;font-size:17px;line-height:26px;text-align:center;cursor:pointer;z-index:3}.out-zone.sel .out-x{display:block}@media (hover:hover){.out-zone:not(.sel){cursor:pointer}.out-zone:hover{box-shadow:0 0 0 2px #dc2626}}
-.out-encours{position:absolute;border:1.5px dashed #2563eb;background:rgba(37,99,235,.15);pointer-events:none}
+.out-zone.sel{cursor:move;touch-action:none}.out-poignee{position:absolute;right:-9px;bottom:-9px;width:18px;height:18px;border-radius:4px;background:#dc2626;border:2px solid #fff;cursor:nwse-resize;touch-action:none}.out-encours{position:absolute;border:1.5px dashed #2563eb;background:rgba(37,99,235,.15);pointer-events:none}
 .out-acts{display:flex;flex-direction:column;gap:8px;margin:4px 0 14px}.out-acts .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px}
 `;
 const st = document.createElement('style'); st.id = 'out-css'; st.textContent = css; document.head.appendChild(st);
