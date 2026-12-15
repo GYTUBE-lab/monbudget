@@ -224,14 +224,14 @@ PAGES.imptaxe = function () {
       </ul>
     </section>
     <div class="sec">Calculer la part de taxe d’un prix tout compris</div><section class="card imp-form">
-      <p class="tiny" style="margin:0">Exemple 1 : 100 € la nuit pour 2 adultes → ${fr(e1.h)} € de location et ${fr(e1.tax)} € de taxe (${fr(e1.parAdulte)} € par adulte).</p>
-      <p class="tiny" style="margin:0">Exemple 2 : 120 € la nuit pour 2 adultes et 1 enfant → ${fr(e2.h)} € de location et ${fr(e2.tax)} € de taxe (l’enfant ne paie pas, mais compte pour diviser le prix par personne).</p>
-      <p class="tiny" style="margin:0">Si tous les voyageurs sont majeurs, la taxe représente ${fr(t / (100 + t) * 100)} % du prix tout compris. C’est ce qu’utilise le bouton « Estimer » dans « Estimer mon impôt ».</p>
+      <p class="imp-txt">Exemple 1 : 100 € la nuit pour 2 adultes → ${fr(e1.h)} € de location et ${fr(e1.tax)} € de taxe (${fr(e1.parAdulte)} € par adulte).</p>
+      <p class="imp-txt">Exemple 2 : 120 € la nuit pour 2 adultes et 1 enfant → ${fr(e2.h)} € de location et ${fr(e2.tax)} € de taxe (l’enfant ne paie pas, mais compte pour diviser le prix par personne).</p>
+      <p class="imp-txt">Si tous les voyageurs sont majeurs, la taxe représente ${fr(t / (100 + t) * 100)} % du prix tout compris. C’est ce qu’utilise le bouton « Estimer » dans « Estimer mon impôt ».</p>
     </section>
     <div class="sec">À savoir</div><section class="card imp-form">
-      <p class="tiny" style="margin:0"><b>Sur le contrat ou le reçu</b> d’un séjour en direct : quand la commune applique la taxe « au réel », sa part doit apparaître à part, par exemple « dont taxe de séjour : 23,81 € ». Si la commune applique un forfait, on écrit « taxe de séjour forfaitaire comprise ».</p>
-      <p class="tiny" style="margin:0"><b>Pour les impôts</b>, la taxe n’est pas une recette : la part comprise dans le prix du direct se retire du total déclaré (case « dont taxe de séjour »). Pour Airbnb et Booking, ne comptez pas non plus la taxe collectée par la plateforme (voir « Où trouver ce montant ? »).</p>
-      <p class="tiny" style="margin:0"><b>À vérifier auprès de la mairie :</b> une taxe additionnelle départementale (10 %) s’ajoute-t-elle ? À quel rythme reverser la taxe des séjours en direct ? Et sur Booking, la collecte automatique est-elle bien activée dans l’extranet ?</p>
+      <p class="imp-txt"><b>Sur le contrat ou le reçu</b> d’un séjour en direct : quand la commune applique la taxe « au réel », sa part doit apparaître à part, par exemple « dont taxe de séjour : 23,81 € ». Si la commune applique un forfait, on écrit « taxe de séjour forfaitaire comprise ».</p>
+      <p class="imp-txt"><b>Pour les impôts</b>, la taxe n’est pas une recette : la part comprise dans le prix du direct se retire du total déclaré (case « dont taxe de séjour »). Pour Airbnb et Booking, ne comptez pas non plus la taxe collectée par la plateforme (voir « Où trouver ce montant ? »).</p>
+      <p class="imp-txt"><b>À vérifier auprès de la mairie :</b> une taxe additionnelle départementale (10 %) s’ajoute-t-elle ? À quel rythme reverser la taxe des séjours en direct ? Et sur Booking, la collecte automatique est-elle bien activée dans l’extranet ?</p>
     </section>
   </main>`;
 };
@@ -244,10 +244,10 @@ PAGES.impclasse = function () {
   return top('Faire classer mon meublé', 'impprofil') + `<main class="imp">${banner()}
     <section class="card"><p style="margin:0">Le classement donne au meublé de <b>1 à 5 étoiles</b>. Il est <b>volontaire</b> et vaut <b>5 ans</b>. Ce n’est pas la déclaration en mairie, ni le numéro d’enregistrement : c’est une démarche à part.</p></section>
     <div class="sec">Ce que ça change</div><section class="card imp-form">
-      <div class="imp-cmp"><div><span>Non classé</span><b>30 % d’abattement</b><span class="tiny">régime simple jusqu’à ${fr(p.meuble.nonClasse.plafond)} €</span></div><div><span>Classé</span><b>50 % d’abattement</b><span class="tiny">régime simple jusqu’à ${fr(p.meuble.classe.plafond)} €</span></div></div>
-      <p class="tiny" style="margin:0">Exemple : sur 10 000 € de recettes, 7 000 € sont imposés sans classement, 5 000 € avec. Les ${g('ps', 'prélèvements sociaux')} baissent d’autant.</p>
-      <p class="tiny" style="margin:0">Taxe de séjour : avec étoiles, un tarif fixe par nuit et par personne selon le nombre d’étoiles ; sans classement, un pourcentage du prix de la nuit (entre 1 et 5 %, fixé par la commune).</p>
-      <p class="tiny" style="margin:0">Les étoiles peuvent aussi être affichées sur Airbnb et Booking.</p>
+      <div class="imp-cmp"><div><span>Non classé</span><b>30 % d’abattement</b><span class="imp-txt">régime simple jusqu’à ${fr(p.meuble.nonClasse.plafond)} €</span></div><div><span>Classé</span><b>50 % d’abattement</b><span class="imp-txt">régime simple jusqu’à ${fr(p.meuble.classe.plafond)} €</span></div></div>
+      <p class="imp-txt">Exemple : sur 10 000 € de recettes, 7 000 € sont imposés sans classement, 5 000 € avec. Les ${g('ps', 'prélèvements sociaux')} baissent d’autant.</p>
+      <p class="imp-txt">Taxe de séjour : avec étoiles, un tarif fixe par nuit et par personne selon le nombre d’étoiles ; sans classement, un pourcentage du prix de la nuit (entre 1 et 5 %, fixé par la commune).</p>
+      <p class="imp-txt">Les étoiles peuvent aussi être affichées sur Airbnb et Booking.</p>
     </section>
     <div class="sec">Les étapes</div><section class="card imp-form">
       ${etape(1, 'Choisir un organisme de contrôle', 'Un organisme <b>accrédité</b> par le COFRAC ou <b>agréé</b>. La liste officielle est sur le site d’Atout France (classement.atout-france.fr). Pour la Guadeloupe, l’office de tourisme ou le Comité du tourisme des îles de Guadeloupe peut indiquer ceux qui se déplacent aux Saintes.')}
@@ -258,9 +258,9 @@ PAGES.impclasse = function () {
       ${etape(6, 'Après le classement', 'Garder la <b>décision de classement</b> (elle peut être demandée par les impôts). Prévenir la mairie (taxe de séjour au tarif des étoiles), mettre à jour les annonces Airbnb et Booking, puis choisir « Oui » à « Mon meublé est-il classé ? » dans Mon profil.')}
     </section>
     <div class="sec">À savoir</div><section class="card imp-form">
-      <p class="tiny" style="margin:0">Le classement se renouvelle tous les 5 ans, avec une nouvelle visite.</p>
-      <p class="tiny" style="margin:0">Si le classement arrive en cours d’année, demandez au ${g('sie', 'service des impôts des entreprises (SIE)')} à partir de quand il compte pour la déclaration.</p>
-      <p class="tiny" style="margin:0">Pour décider : comparez le prix de la visite (pour 5 ans) avec ce que le classement ferait gagner chaque année, dans « Estimer mon impôt » › « Et si… ? ».</p>
+      <p class="imp-txt">Le classement se renouvelle tous les 5 ans, avec une nouvelle visite.</p>
+      <p class="imp-txt">Si le classement arrive en cours d’année, demandez au ${g('sie', 'service des impôts des entreprises (SIE)')} à partir de quand il compte pour la déclaration.</p>
+      <p class="imp-txt">Pour décider : comparez le prix de la visite (pour 5 ans) avec ce que le classement ferait gagner chaque année, dans « Estimer mon impôt » › « Et si… ? ».</p>
     </section>
     <button class="btn full" data-imp-go="impcalc">Voir ce que ça changerait pour moi</button>
   </main>`;
@@ -654,7 +654,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-imp-remclo
 
 /* ---------- Styles du module (préfixe imp-) ---------- */
 const css = `
-.imp .imp-year{margin:0 0 10px}.imp-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;font-size:13.5px}.imp-note.warn{background:var(--warn-l);color:var(--warn)}.imp-deps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}.imp-deps li{display:flex;gap:8px;align-items:flex-start;font-weight:600;font-size:15px}.imp-deps svg{flex:none;margin-top:2px;color:var(--teal)}.imp-dep{padding:4px 0}.imp-line .imp-alerte{color:var(--danger);font-weight:700;margin-top:2px}.imp-step-x{display:flex;gap:12px;align-items:flex-start}.imp-step-x .imp-num{flex:none}.imp-step-x p{margin:2px 0 0;font-size:13.5px;color:var(--muted)}.imp-req{color:var(--warn);font-weight:700;font-size:12px;margin-left:6px}.imp-note .link{display:inline;padding:0;font-size:13.5px}
+.imp .imp-year{margin:0 0 10px}.imp-note{margin:0 0 10px;padding:10px 12px;border-radius:12px;font-size:13.5px}.imp-note.warn{background:var(--warn-l);color:var(--warn)}.imp-deps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}.imp-deps li{display:flex;gap:8px;align-items:flex-start;font-weight:600;font-size:15px}.imp-deps svg{flex:none;margin-top:2px;color:var(--teal)}.imp-dep{padding:4px 0}.imp-line .imp-alerte{color:var(--danger);font-weight:700;margin-top:2px}.imp-step-x{display:flex;gap:12px;align-items:flex-start}.imp-step-x .imp-num{flex:none}.imp-step-x p{margin:2px 0 0;font-size:14.5px;line-height:1.45;color:var(--ink)}.imp-txt{margin:0;font-size:14.5px;line-height:1.45;color:var(--ink)}.imp-req{color:var(--warn);font-weight:700;font-size:12px;margin-left:6px}.imp-note .link{display:inline;padding:0;font-size:13.5px}
 .imp-bar{height:8px;border-radius:99px;background:var(--teal-l);overflow:hidden;margin:8px 0 4px}.imp-bar i{display:block;height:100%;background:var(--teal);border-radius:99px}
 .imp-steps{display:flex;flex-direction:column;gap:8px;margin:12px 0}
 .imp-step{display:flex;align-items:center;gap:12px;min-height:76px;border:2px solid var(--line);border-radius:18px;background:#fff;padding:10px 12px;text-align:left;font:inherit;color:var(--ink);cursor:pointer}
