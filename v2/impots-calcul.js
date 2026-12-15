@@ -126,7 +126,9 @@ function calculer(entree, annee) {
 
   /* 3. Location meublée de tourisme (micro-BIC) */
   const m = r.meuble || {};
-  const recettes = euro(m.airbnb) + euro(m.booking) + euro(m.direct) + euro(m.prevu);   // prevu : réservations prévues (estimation en cours d'année seulement)
+  /* taxeDirect : taxe de séjour comprise dans le prix des séjours en direct ; encaissée pour la commune, ce n'est pas une recette */
+  const directBrut = euro(m.direct), taxeDirect = Math.min(euro(m.taxeDirect), directBrut);
+  const recettes = euro(m.airbnb) + euro(m.booking) + directBrut - taxeDirect + euro(m.prevu);   // prevu : réservations prévues (estimation en cours d'année seulement)
   let meubleNet = 0, regime = null;
   if (recettes) {
     regime = m.classe === true ? p.meuble.classe : p.meuble.nonClasse;
@@ -156,7 +158,8 @@ function calculer(entree, annee) {
         niveauM = 'attention'; texteM = `Recettes du meublé (${fr(recettes)} €) au-delà de ${plS} €. Le régime simple (micro-BIC) ne cesse qu'après deux années de suite au-dessus du plafond : indiquez les recettes de ${an - 1} et de ${an - 2} pour savoir quel régime s'applique.${classeTxt}`;
       }
     }
-    add('meuble', `Meublé de tourisme ${m.classe === true ? 'classé' : 'non classé'} (${caseM})`, recettes, noteM ? { alerte: true, note: noteM } : {});
+    const noteTaxe = taxeDirect ? `Taxe de séjour comprise dans le prix du direct retirée : ${fr(taxeDirect)} € (elle revient à la commune).` : '';
+    add('meuble', `Meublé de tourisme ${m.classe === true ? 'classé' : 'non classé'} (${caseM})`, recettes, noteM ? { alerte: true, note: noteM + (noteTaxe ? ' ' + noteTaxe : '') } : noteTaxe ? { note: noteTaxe } : {});
     add('abatMeuble', `− abattement de ${Math.round(regime.abattement * 100)} %`, -abat);
     if (texteM) alertes.push({ niveau: niveauM, texte: texteM });
     if (recettes > p.lmp && recettes > salNet + totPens + microNet) alertes.push({ niveau: 'attention', texte: `Recettes de location au-delà de ${p.lmp} € et supérieures aux autres revenus d'activité : vous pourriez être loueur professionnel (LMP), avec d'autres règles. Demandez conseil.` });
@@ -375,7 +378,7 @@ function cases(entree) {
   put('2042 RICI', '7CD', 'Hébergement en établissement, 1re personne', d.ehpad7CD); put('2042 RICI', '7CE', 'Hébergement en établissement, 2e personne', d.ehpad7CE);
   const mi = r.micro || {};
   if (yes(mi.vl)) put('2042 C PRO', '5TB', 'Micro-entreprise avec versement libératoire : chiffre d’affaires', mi.ca); else put('2042 C PRO', '5KP', 'Micro-entreprise, prestations de services : chiffre d’affaires', mi.ca);
-  const rec = pos(m.airbnb) + pos(m.booking) + pos(m.direct);
+  const rec = pos(m.airbnb) + pos(m.booking) + Math.max(0, pos(m.direct) - pos(m.taxeDirect));
   put('2042 C PRO', m.classe === true ? '5NG' : '5NH', m.classe === true ? 'Meublé de tourisme classé, recettes brutes' : 'Meublé de tourisme non classé, recettes brutes', rec);
   return out;
 }

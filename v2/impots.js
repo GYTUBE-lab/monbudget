@@ -29,13 +29,14 @@ const GLOSS = {
   decote: ['Décote', 'Une réduction automatique pour les petits impôts. Rien à remplir.'],
   demipart: ['Demi-part', 'Une part en plus dans le calcul, qui baisse l’impôt. Exemple : carte du combattant après 74 ans.'],
   meubleclasse: ['Meublé classé', 'Un meublé noté de 1 à 5 étoiles après la visite d’un organisme accrédité ou agréé. La décision est valable 5 ans et donne 50 % d’abattement au lieu de 30 %, avec un plafond de 77 700 € au lieu de 15 000 €. La démarche est expliquée dans « Faire classer mon meublé ».'],
+  taxesejour: ['Taxe de séjour', 'Payée par le voyageur pour chaque nuit, collectée par la plateforme ou le loueur, puis reversée à la commune. Pour un meublé non classé : un pourcentage (1 à 5 %) du prix de la nuit par personne ; gratuit pour les mineurs. Ce n’est pas une recette : elle ne se déclare pas aux impôts.'],
   sie: ['SIE (service des impôts des entreprises)', 'Le service des impôts qui s’occupe des activités professionnelles, dont la location meublée, même pour un particulier : régime simple ou réel, numéro SIRET, cotisation foncière des entreprises (CFE). On contacte celui du lieu du logement, par la messagerie de l’espace professionnel sur impots.gouv.fr, par téléphone ou sur place. Ses réponses sont gratuites.'],
   sip: ['SIP (service des impôts des particuliers)', 'Le service des impôts pour la déclaration de revenus, l’avis d’impôt et le prélèvement à la source. On le contacte par la messagerie de l’espace particulier sur impots.gouv.fr, par téléphone ou sur place.'],
   regimereel: ['Régime réel', 'Le régime qui remplace le régime simple après deux années de suite au-dessus du plafond : on déduit les vraies dépenses et l’amortissement du logement, avec une déclaration 2031 et ses annexes 2033 à envoyer par internet.'],
   microbic: ['Micro-BIC', 'Le régime le plus simple pour une location meublée : on déclare les recettes, les impôts retirent l’abattement. Jusqu’à 77 700 € pour un meublé classé, 15 000 € sinon.'],
   net: ['Net versé', 'Ce que la plateforme vous a vraiment versé, après sa commission. Sert au budget, pas à la déclaration.'],
   ps: ['Prélèvements sociaux', 'Une taxe qui s’ajoute à l’impôt sur les revenus de location : 18,6 % de la part imposée. Exemple : 10 000 € de recettes non classées, 7 000 € imposés, environ 1 302 €.'],
-  brut: ['Recettes brutes', 'Tout ce que le voyageur a payé pour le séjour, ménage compris, avant la commission. C’est ce montant qu’on déclare.'],
+  brut: ['Recettes brutes', 'Tout ce que le voyageur a payé pour le séjour, ménage compris, avant la commission, sans la taxe de séjour. C’est ce montant qu’on déclare.'],
   reduction: ['Réduction d’impôt', 'Une somme retirée de l’impôt, jamais remboursée au-delà. Exemple : les dons.'],
   rfr: ['Revenu fiscal de référence', 'Un chiffre de l’avis d’impôt, utilisé pour les aides et la taxe foncière.'],
   pas: ['Prélèvement à la source', 'L’impôt pris chaque mois sur la retraite ou le salaire. En fin de calcul, il est déduit de l’impôt de l’année.'],
@@ -201,6 +202,38 @@ PAGES.impots = function () {
       <label class="row-item" style="cursor:pointer"><span class="grow"><span class="t" style="display:block">Importer des données impôts (.json)</span><span class="s" style="display:block">Remplace seulement la partie impôts</span></span><input type="file" accept=".json,application/json" data-imp-import hidden>${ic('r', 18)}</label>
     </section>
     <p class="tiny imp-disc">Une aide pour comprendre et vérifier, pas un conseil fiscal. Seul l’avis d’impôt fait foi. Vos opérations ne sont jamais modifiées par cette rubrique.</p></main>`;
+};
+
+/* ---------- Taxe de séjour du bungalow (sources : economie.gouv.fr, collectivites-locales.gouv.fr ; informations affichées par le loueur) ---------- */
+const tauxTS = d => { const t = C.num(d.revenus?.meuble?.tauxTS); return t > 0 && t <= 5 ? t : 5; };
+const estimTS = d => Math.round(C.num(d.revenus?.meuble?.direct) * tauxTS(d) / (100 + tauxTS(d)));   // prix TTC → part de taxe, tous majeurs
+PAGES.imptaxe = function () {
+  const d = cur(), t = tauxTS(d), fr = v => Number(v).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
+  const ex = (prix, n, a) => { const h = prix / (1 + t / 100 * a / n); return { h, tax: prix - h, parAdulte: a ? (prix - h) / a : 0 }; };
+  const e1 = ex(100, 2, 2), e2 = ex(120, 3, 2);
+  return top('Taxe de séjour', 'impcalc') + `<main class="imp">${banner()}
+    <section class="card"><p style="margin:0">Le <b>voyageur</b> paie la taxe de séjour, pour chaque nuit. Celui qui encaisse le paiement la <b>collecte</b>, puis la <b>reverse</b> à la commune.</p></section>
+    <div class="sec">Pour le bungalow</div><section class="card imp-form">
+      ${field('revenus.meuble.tauxTS', 'Taux de la commune pour un meublé non classé (%)', { ph: '5', hint: 'Entre 1 % et 5 % selon la commune. Le bungalow affiche 5 %.' })}
+      <ul class="imp-deps">
+        <li>${svg('check', 16)}<span><b>Taux :</b> ${fr(t)} % du prix hors taxe de la nuitée, par personne.</span></li>
+        <li>${svg('check', 16)}<span><b>Exonération :</b> gratuit pour les mineurs (moins de 18 ans).</span></li>
+        <li>${svg('check', 16)}<span><b>Plafond :</b> le montant ne peut pas dépasser le tarif maximal voté par la commune.</span></li>
+        <li>${svg('check', 16)}<span><b>Airbnb et Booking :</b> la taxe est collectée lors de la réservation en ligne. Les montants collectés sont déclarés chaque mois à la mairie, avec les relevés des plateformes.</span></li>
+        <li>${svg('check', 16)}<span><b>En direct :</b> la taxe est comprise dans le prix affiché, sans supplément. Elle est encaissée avec le séjour et doit être reversée à la mairie.</span></li>
+      </ul>
+    </section>
+    <div class="sec">Calculer la part de taxe d’un prix tout compris</div><section class="card imp-form">
+      <p class="tiny" style="margin:0">Exemple 1 : 100 € la nuit pour 2 adultes → ${fr(e1.h)} € de location et ${fr(e1.tax)} € de taxe (${fr(e1.parAdulte)} € par adulte).</p>
+      <p class="tiny" style="margin:0">Exemple 2 : 120 € la nuit pour 2 adultes et 1 enfant → ${fr(e2.h)} € de location et ${fr(e2.tax)} € de taxe (l’enfant ne paie pas, mais compte pour diviser le prix par personne).</p>
+      <p class="tiny" style="margin:0">Si tous les voyageurs sont majeurs, la taxe représente ${fr(t / (100 + t) * 100)} % du prix tout compris. C’est ce qu’utilise le bouton « Estimer » dans « Estimer mon impôt ».</p>
+    </section>
+    <div class="sec">À savoir</div><section class="card imp-form">
+      <p class="tiny" style="margin:0"><b>Sur le contrat ou le reçu</b> d’un séjour en direct : quand la commune applique la taxe « au réel », sa part doit apparaître à part, par exemple « dont taxe de séjour : 23,81 € ». Si la commune applique un forfait, on écrit « taxe de séjour forfaitaire comprise ».</p>
+      <p class="tiny" style="margin:0"><b>Pour les impôts</b>, la taxe n’est pas une recette : la part comprise dans le prix du direct se retire du total déclaré (case « dont taxe de séjour »). Pour Airbnb et Booking, ne comptez pas non plus la taxe collectée par la plateforme (voir « Où trouver ce montant ? »).</p>
+      <p class="tiny" style="margin:0"><b>À vérifier auprès de la mairie :</b> une taxe additionnelle départementale (10 %) s’ajoute-t-elle ? À quel rythme reverser la taxe des séjours en direct ? Et sur Booking, la collecte automatique est-elle bien activée dans l’extranet ?</p>
+    </section>
+  </main>`;
 };
 
 /* ---------- Page : Faire classer mon meublé (sources : Atout France, entreprises.gouv.fr, impots.gouv.fr, service-public.fr) ---------- */
@@ -396,8 +429,8 @@ function ouTrouver(k) {
       'Rassemblez les contrats de location et les reçus des séjours en direct de l’année.',
       `Additionnez tout ce que les voyageurs ont payé du 1er janvier au 31 décembre ${y} : nuits, ménage et autres frais.`,
       'Sans plateforme, il n’y a pas de commission : le brut est le montant encaissé.',
-      'Ne comptez pas la taxe de séjour, reversée à la mairie.'
-    ], ''],
+      'Si le prix affiché inclut la taxe de séjour, gardez le prix tout compris : la part de taxe s’indique dans la case juste en dessous, et l’appli la retire.'
+    ], 'La taxe de séjour revient à la commune : ce n’est pas une recette.'],
   }[k];
   if (!P) return;
   let extra = '';
@@ -482,7 +515,7 @@ PAGES.impcalc = function () {
       ${!s.retraite && !s.salaires && !s.chomage && !s.micro && !s.rsa && !s.foncier && !s.placements ? `<p class="tiny" style="margin:0">${s.meuble ? 'Seule la location est cochée dans « Mon profil » : ses montants sont juste en dessous.' : 'Cochez vos revenus dans « Mon profil ».'}</p>` : ''}
     </section>
     ${s.meuble ? `<div class="sec">Location meublée · ${g('brut', 'recettes brutes')}</div><section class="card imp-form">
-      <p class="tiny" style="margin:0"><b>À saisir à la main</b> : Mon Budget garde ce qui a été versé (le ${g('net', 'net')}), alors que la déclaration demande le ${g('brut', 'brut')}. « Reprendre mes opérations » ne remplit pas ces cases.</p>${field('revenus.meuble.airbnb', 'Airbnb : brut du récapitulatif annuel', { hint: '<button type="button" class="link" data-imp-act="ou" data-imp-ou="airbnb">Où trouver ce montant ?</button>' })}${field('revenus.meuble.booking', 'Booking : brut du récapitulatif annuel', { hint: '<button type="button" class="link" data-imp-act="ou" data-imp-ou="booking">Où trouver ce montant ?</button>' })}${field('revenus.meuble.direct', 'En direct : total payé par les voyageurs', { hint: 'Tout ce que les voyageurs en direct ont payé dans l’année, ménage compris. <button type="button" class="link" data-imp-act="ou" data-imp-ou="direct">Où trouver ce montant ?</button>' })}
+      <p class="tiny" style="margin:0"><b>À saisir à la main</b> : Mon Budget garde ce qui a été versé (le ${g('net', 'net')}), alors que la déclaration demande le ${g('brut', 'brut')}. « Reprendre mes opérations » ne remplit pas ces cases.</p>${field('revenus.meuble.airbnb', 'Airbnb : brut du récapitulatif annuel', { hint: '<button type="button" class="link" data-imp-act="ou" data-imp-ou="airbnb">Où trouver ce montant ?</button>' })}${field('revenus.meuble.booking', 'Booking : brut du récapitulatif annuel', { hint: '<button type="button" class="link" data-imp-act="ou" data-imp-ou="booking">Où trouver ce montant ?</button>' })}${field('revenus.meuble.direct', 'En direct : total payé par les voyageurs', { hint: 'Tout ce que les voyageurs en direct ont payé dans l’année, ménage compris (et taxe de séjour, si le prix l’inclut). <button type="button" class="link" data-imp-act="ou" data-imp-ou="direct">Où trouver ce montant ?</button>' })}${C.num(m.direct) > 0 ? field('revenus.meuble.taxeDirect', 'Dont taxe de séjour comprise dans ce prix', { hint: `Encaissée pour la commune : elle ne se déclare pas et sera retirée. <button type="button" class="link" data-imp-act="ts-estimer">Estimer à ${tauxTS(d)} % : ${eur(estimTS(d))}</button> (voyageurs tous majeurs ; avec des enfants, la taxe est plus faible) · <button type="button" class="link" data-imp-go="imptaxe">La taxe de séjour, comment ça marche ?</button>` }) : ''}
       <p class="tiny" style="margin:0">On déclare le brut (ménage compris), pas le ${g('net', 'net versé')}. Case ${g('5ng', m.classe === true ? '5NG' : m.classe === false ? '5NH' : '5NG ou 5NH')}, ${g('microbic', 'régime micro-BIC')}.</p>
       ${r.plafondMeuble ? `<div class="imp-bar"><i style="width:${Math.min(100, Math.round(r.recettesMeuble / r.plafondMeuble * 100))}%"></i></div><p class="tiny" style="margin:0">${eur(r.recettesMeuble)} sur ${eur(r.plafondMeuble)} (plafond du régime simple)</p>` : ''}
       ${r.plafondMeuble && (r.recettesMeuble > r.plafondMeuble * 0.8 || String(m.recettesN1 ?? '') !== '' || String(m.recettesN2 ?? '') !== '') ? `<p class="tiny" style="margin:4px 0 0"><b>Le régime simple ne s’arrête qu’après deux années de suite au-dessus du plafond</b> (ensuite, c’est le ${g('regimereel', 'régime réel')} ; en cas de doute, le ${g('sie', 'SIE')} répond gratuitement). Indiquez les recettes brutes des années précédentes (toutes plateformes) pour le vérifier :</p>${field('revenus.meuble.recettesN1', `Recettes brutes de ${an() - 1}`, { ph: '', hint: saved().antRempli?.recettesN1 ? `Reprises de vos montants ${an() - 1} dans ce module.` : '' })}${field('revenus.meuble.recettesN2', `Recettes brutes de ${an() - 2}`, { ph: '', hint: saved().antRempli?.recettesN2 ? `Reprises de vos montants ${an() - 2} dans ce module.` : '' })}` : ''}
@@ -581,6 +614,7 @@ document.addEventListener('click', e => {
   else if (act === 'export') { download(`${ED.key}-impots-${today()}.json`, JSON.stringify({ monBudgetImpots: 1, exporteLe: today(), impots: store() }, null, 1), 'application/json'); return; }
   else if (act === 'depenses') { depensesSheet(); return; }
   else if (act === 'ou') { ouTrouver(a.dataset.impOu); return; }
+  else if (act === 'ts-estimer') { const d = cur(); d.revenus.meuble ||= {}; d.revenus.meuble.taxeDirect = estimTS(d); persist(); }
   else if (act === 'resuivre') { const d = saved(); if (d.manuel) delete d.manuel[a.dataset.impPath]; if (d.autoVals) delete d.autoVals[a.dataset.impPath]; setP(d, a.dataset.impPath, ''); save(); suivreOperations(); }
   else if (act === 'proj-n1') { const d = cur(); d.projection ||= {}; d.projection.prevu = Math.round(C.num(d.revenus?.meuble?.recettesN1) * (12 - projMois(d)) / 12); persist(); }
   else if (act === 'print') { const d = cur(), r = C.calculer(entreeDe(d), an()); const pa = $('#printArea'); pa.innerHTML = `<div class="pr-head"><h1>Mes impôts · revenus ${an()}</h1></div><p class="pr-sub">Estimation : ${esc(r.soldeTexte)}. Une aide, pas un conseil fiscal : seul l’avis d’impôt fait foi.</p>${recapHTML(d, r, true)}`; setTimeout(() => window.print(), 250); return; }

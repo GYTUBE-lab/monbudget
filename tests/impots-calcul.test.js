@@ -72,4 +72,10 @@ eq('N-2 et N-1 dépassés : réel cette année', niv(plf({ airbnb: 12000, recett
 eq('sous le plafond : aucune remarque', plf({ airbnb: 12000 }).lignes.find(l => l.cle === 'meuble').note, undefined);
 eq('années citées pour 2026', /2025 et en 2026 : le régime réel s'appliquera à partir de 2027/.test(I.calculer({ foyer: { situation: 'celibataire', naissance: 1975 }, revenus: { meuble: { classe: false, airbnb: 19000, recettesN1: 16000 } } }, 2026).lignes.find(l => l.cle === 'meuble').note), true);
 
+/* 11. Taxe de séjour comprise dans le prix du direct : retirée des recettes déclarées */
+const ts = I.calculer({ foyer: { situation: 'celibataire', naissance: 1975 }, revenus: { meuble: { classe: false, airbnb: 5000, direct: 4200, taxeDirect: 200 } } }, 2025);
+eq('recettes sans la taxe du direct', ts.recettesMeuble, 9000); eq('note taxe', /Taxe de séjour comprise/.test(ts.lignes.find(l => l.cle === 'meuble').note), true);
+eq('case 5NH sans la taxe', I.cases({ revenus: { meuble: { classe: false, airbnb: 5000, direct: 4200, taxeDirect: 200 } } }).find(c => c.case === '5NH').valeur, 9000);
+eq('taxe plus grande que le direct', I.calculer({ revenus: { meuble: { direct: 100, taxeDirect: 500 } } }, 2025).recettesMeuble, 0);
+
 console.log(`\n${ok} vérifications réussies, ${ko} en échec.`); process.exit(ko ? 1 : 0);
