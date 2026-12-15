@@ -51,7 +51,7 @@ PAGES.outils = function () {
     <section class="card list">
       ${row('outmairie', 'print', 'Relevés pour la mairie', 'Booking, Airbnb : prêts à imprimer')}
       ${row('outrecap', 'doc', 'Récapitulatif des relevés', 'Séjours, net, taxe de l’année')}
-      ${row('', 'receipt', 'Factures', 'Séjours en direct, registre', true)}
+      ${row('outfact', 'receipt', 'Factures', 'Direct, Booking, Airbnb · registre')}
       ${row('', 'pen', 'Contrat de location', 'Pour les séjours en direct', true)}
       ${row('', 'book', 'Livre des recettes et taxe de séjour', 'Registre, taxe à reverser', true)}
     </section>` : ''}
