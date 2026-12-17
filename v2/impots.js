@@ -322,10 +322,81 @@ PAGES.impdocs = function () {
   const d = cur(), list = docsList(d), recus = list.filter(x => d.docs?.[x.k]).length;
   return top('Mes documents', 'impots') + `<main class="imp">${banner()}
     <section class="card"><div class="head"><b>${recus} sur ${list.length} reçus</b><span class="tiny">D’après votre profil</span></div><div class="imp-bar"><i style="width:${list.length ? Math.round(recus / list.length * 100) : 0}%"></i></div></section>
-    <div class="imp-docs">${list.map(x => `<label class="imp-doc"><span class="grow"><b>${esc(x.doc)}</b><span>${esc(x.org)}</span><span class="tiny">${esc(x.how)}</span></span><span class="imp-recu"><input type="checkbox" data-imp-f="docs.${x.k}" ${d.docs?.[x.k] ? 'checked' : ''}>Reçu</span></label>`).join('')}</div>
-    <p class="tiny" style="margin:8px 4px">Une seule connexion par an au site des impôts : télécharger l’avis et la déclaration. La lecture automatique des PDF viendra dans une prochaine version.</p>
+    <div class="imp-docs">${list.map(x => { const lu = d.docs?.[x.k] && typeof d.docs[x.k] === 'object' ? d.docs[x.k] : null, lisible = LISIBLES[x.k];
+      return `<div class="imp-doc"><span class="grow"><b>${esc(x.doc)}</b><span>${esc(x.org)}</span><span class="tiny">${esc(x.how)}</span>
+        ${lu?.lu ? `<span class="imp-lu">✓ Lu le ${esc(lu.lu.split('-').reverse().join('/'))}${lu.resume ? ' · ' + esc(lu.resume) : ''}</span>` : ''}
+        ${lisible ? `<label class="btn ghost imp-pdf"${ui.impDemo || ui.impSim ? ' aria-disabled="true"' : ''}><input type="file" accept="application/pdf,.pdf" data-imp-pdf="${x.k}" hidden ${ui.impDemo || ui.impSim ? 'disabled' : ''}>${lu?.lu ? 'Relire un PDF' : 'Importer le PDF'}</label>` : ''}</span>
+        <label class="imp-recu"><input type="checkbox" data-imp-f="docs.${x.k}" ${d.docs?.[x.k] ? 'checked' : ''}>Reçu</label></div>`; }).join('')}</div>
+    <p class="tiny" style="margin:8px 4px">Une seule connexion par an au site des impôts : télécharger l’avis et la déclaration. ${ui.impDemo || ui.impSim ? 'L’import des PDF n’est pas possible pendant la démonstration ou un « Et si… ? ».' : 'Les attestations de retraite et de chômage et l’avis d’impôt peuvent être lus : touchez « Importer le PDF ». La lecture se fait sur cet appareil ; le PDF n’est pas gardé, seuls les montants que vous confirmez le sont.'}</p>
     <button class="btn full" data-act="page" data-page="impcalc">Suivant : Estimer mon impôt</button></main>`;
 };
+
+/* ---------- Lire les PDF des documents (sur l'appareil ; le PDF n'est jamais gardé) ----------
+   Les montants trouvés sont proposés, l'utilisateur choisit et confirme ; rien n'est reporté sans son accord. */
+const LISIBLES = { 'ret-base': 'retraite', 'ret-compl': 'retraite', chomage: 'chomage', avis: 'avis' };
+const MT_RE = /(-?\d{1,3}(?:[ \u00a0\u202f.]\d{3})+(?:,\d{2})?|-?\d+(?:,\d{2})?)\s*(?:€|euros?\b)?/g;
+const nombre = t => Number(String(t).replace(/[ \u00a0\u202f.]/g, '').replace(',', '.')) || 0;
+function candidats(txt, motsBons, motsMauvais) {
+  const out = [];
+  for (const l of txt.split('\n')) {
+    const n = normL(l); if (!/\d/.test(l) || motsMauvais.test(n)) continue;
+    let score = 0; motsBons.forEach(([re, pts]) => { if (re.test(n)) score += pts; }); if (!score) continue;
+    for (const m of l.matchAll(MT_RE)) { const v = nombre(m[1]); if (v >= 10 && !/^(19|20)\d\d$/.test(m[1].replace(/\D/g, ''))) out.push({ v, score, ligne: l.trim().slice(0, 90) }); }
+  }
+  const vu = new Set(); return out.sort((a, b) => b.score - a.score || b.v - a.v).filter(c => !vu.has(c.v) && vu.add(c.v)).slice(0, 6);
+}
+const normL = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function anneeDuDoc(txt) { const m = normL(txt).match(/(?:revenus?|annee|au titre de(?: l'annee)?)\s*(?:de\s*)?(20\d\d)/); return m ? m[1] : null; }
+function lireDoc(k, txt) {
+  if (LISIBLES[k] === 'avis') {
+    const n = normL(txt), g = re => { const m = n.match(re); return m ? m[1] : null; };
+    return { type: 'avis', an: g(/revenus (?:de )?(20\d\d)/), rfr: g(/revenu fiscal de reference[^\d]{0,40}(\d[\d \u00a0\u202f.]*\d)/), parts: g(/nombre de parts[^\d]{0,20}(\d+(?:[,.]\d+)?)/),
+      impot: g(/(?:impot sur le revenu net|impot net|total de votre imposition nette|montant de votre impot|impot sur le revenu du)[^\d-]{0,60}(-?\d[\d \u00a0\u202f.]*(?:,\d\d)?)/),
+      taux: g(/taux (?:personnalise |de prelevement a la source |de prelevement )[^%\d]{0,60}(\d+(?:[,.]\d+)?)\s*%/) || g(/taux[^%\d]{0,40}(\d+(?:[,.]\d+)?)\s*%/) };
+  }
+  const bons = LISIBLES[k] === 'chomage' ? [[/imposable/, 5], [/a declarer|declare/, 4], [/montant|total/, 1], [/allocation|are\b/, 1]]
+    : [[/net imposable|montant imposable/, 6], [/imposable/, 4], [/a declarer|declare a l'administration|montant declare/, 5], [/total|annuel|montant/, 1]];
+  return { type: 'montant', an: anneeDuDoc(txt), cands: candidats(txt, bons, /brut|csg|crds|casa|prelevement a la source|retenue|taux|cotisation/) };
+}
+async function importerDoc(k, file) {
+  if (!file) return;
+  if (!window.__textePdf) { toast('Lecture des PDF indisponible.'); return; }
+  toast('Lecture du PDF…', 2000);
+  let txt = '';
+  try { txt = await window.__textePdf(file); } catch (e) { console.error(e); toast('Ce PDF n’a pas pu être lu.', 3500); return; }
+  if (!txt.trim()) { toast('Ce PDF n’a pas de texte lisible (copie masquée ou scannée) : cochez simplement « Reçu ».', 4500); return; }
+  const r = lireDoc(k, txt), d = saved(), y = String(an()), couple = ['marie', 'pacse'].includes(d.foyer?.situation);
+  const diffAn = r.type !== 'avis' && r.an && r.an !== y ? `<p class="imp-alerte">Ce document semble porter sur ${esc(r.an)}, alors que vous êtes sur l’année ${y}.</p>` : '';
+  if (r.type === 'avis') {
+    const champs = [['rfr', 'Revenu fiscal de référence (€)'], ['parts', 'Nombre de parts'], ['impot', 'Impôt sur le revenu (€)'], ['taux', 'Taux de prélèvement à la source (%)']];
+    if (!champs.some(([c]) => r[c])) { toast('Aucun montant reconnu dans ce PDF : cochez « Reçu » et saisissez les montants à la main.', 4500); return; }
+    openSheet('Avis d’impôt lu', `<div class="imp-lecture">${diffAn}<p class="tiny">Vérifiez et corrigez si besoin. Ces chiffres servent de repère « avis de l’an dernier » et pour le prélèvement à la source.</p>
+      ${champs.map(([c, l]) => `<label class="f">${l}<input id="impAv-${c}" inputmode="decimal" value="${esc((r[c] || '').replace(/[ \u00a0\u202f]/g, ' ').trim())}" placeholder="non trouvé"></label>`).join('')}</div>`,
+      '<button type="button" class="btn ghost" style="flex:1" data-act="close">Annuler</button><button type="button" class="btn" style="flex:1" data-act="imp-avis-ok">Enregistrer</button>',
+      { 'imp-avis-ok': () => { const v = c => document.getElementById('impAv-' + c).value.trim(), dd = saved();
+          dd.avisPrecedent = { ...(dd.avisPrecedent || {}), rfr: nombre(v('rfr')) || undefined, parts: nombre(v('parts')) || undefined, impot: v('impot') ? nombre(v('impot')) : undefined, taux: v('taux') ? nombre(v('taux')) : undefined, an: r.an || undefined };
+          if (v('taux')) { dd.pas ||= {}; dd.pas.taux = nombre(v('taux')); }
+          dd.docs.avis = { recu: true, lu: today(), resume: [v('rfr') && 'RFR ' + v('rfr') + ' €', v('taux') && 'taux ' + v('taux') + ' %'].filter(Boolean).join(' · ') };
+          save(); closeSheet(); toast('Avis d’impôt enregistré.'); render(); } });
+    return;
+  }
+  if (!r.cands.length) { toast('Aucun montant imposable reconnu dans ce PDF : cochez « Reçu » et saisissez le montant à la main.', 4500); return; }
+  const nat = LISIBLES[k], qui = couple ? `<span class="f" style="margin-top:10px">Pour</span><div class="imp-seg"><label><input type="radio" name="impQui" value="1" checked> Vous</label><label><input type="radio" name="impQui" value="2"> Votre conjoint</label></div>` : '';
+  openSheet('Montant lu dans le PDF', `<div class="imp-lecture">${diffAn}<p class="tiny">Choisissez le montant imposable de l’année (vérifiez sur le document) :</p>
+    ${r.cands.map((c, i) => `<label class="imp-cand"><input type="radio" name="impCand" value="${c.v}" ${i ? '' : 'checked'}><span><b>${eur(c.v)}</b><span class="tiny">${esc(c.ligne)}</span></span></label>`).join('')}
+    <label class="imp-cand"><input type="radio" name="impCand" value="autre"><span><b>Autre montant</b><input id="impAutre" inputmode="decimal" placeholder="Saisir le montant" style="margin-top:4px"></span></label>${qui}
+    <p class="tiny">${nat === 'retraite' ? 'Retraite de base et complémentaire s’additionnent dans la case des pensions (1AS, ou 1BS pour le conjoint).' : 'Le montant va dans la case du chômage (1AP, ou 1BP pour le conjoint).'} Le montant suivi depuis vos opérations est alors remplacé par celui du document.</p></div>`,
+    '<button type="button" class="btn ghost" style="flex:1" data-act="close">Annuler</button><button type="button" class="btn" style="flex:1" data-act="imp-doc-ok">Reporter</button>',
+    { 'imp-doc-ok': () => {
+        const sel = document.querySelector('input[name="impCand"]:checked')?.value, v = sel === 'autre' ? nombre(document.getElementById('impAutre').value) : Number(sel);
+        if (!(v > 0)) { toast('Indiquez un montant.'); return; }
+        const p = document.querySelector('input[name="impQui"]:checked')?.value || '1', dd = saved();
+        dd.docs[k] = { recu: true, lu: today(), montant: v, pour: p, resume: eur(v) + (couple ? (p === '2' ? ' · conjoint' : ' · vous') : '') };
+        const caseP = nat === 'retraite' ? (p === '2' ? 'revenus.pensions1BS' : 'revenus.pensions1AS') : (p === '2' ? 'revenus.chomage1BP' : 'revenus.chomage1AP');
+        const total = nat === 'retraite' ? ['ret-base', 'ret-compl'].reduce((a, kk) => a + ((dd.docs[kk]?.pour || '1') === p && dd.docs[kk]?.montant ? dd.docs[kk].montant : 0), 0) : v;
+        setP(dd, caseP, String(Math.round(total))); dd.manuel ||= {}; dd.manuel[caseP] = true;
+        save(); closeSheet(); toast(`${eur(total)} reporté dans ${caseP.endsWith('S') ? 'les pensions' : 'le chômage'} (${caseP.slice(-3)}).`, 3500); render(); } });
+}
 
 /* ---------- Reprendre les montants des opérations (lecture seule) ---------- */
 function fromOperations() {
@@ -638,6 +709,7 @@ document.addEventListener('change', e => {
     el.files[0].text().then(txt => { try { const j = JSON.parse(txt); const imp = j.impots || j; if (!imp || typeof imp !== 'object' || typeof imp.annees !== 'object') throw Error(); if (!confirm('Remplacer vos données impôts par celles du fichier ? Vos opérations ne changent pas.')) return; state.impots = imp; save(); render(); toast('Données impôts importées.'); } catch { alert('Ce fichier ne contient pas de données impôts de Mon Budget.'); } });
     return;
   }
+  if (el.matches('[data-imp-pdf]')) { const f = el.files?.[0], k = el.dataset.impPdf; el.value = ''; importerDoc(k, f); return; }
   if (el.dataset.impNat != null) { natures()[el.dataset.impNat] = el.value; const d = saved(); d.auto = {}; autoConfig(d); save(); render(); return; }
   const path = el.dataset.impF; if (!path) return;
   let v;
@@ -676,7 +748,7 @@ const css = `
 .imp-changed{background:#FFF4D6;border-radius:10px;box-shadow:0 0 0 6px #FFF4D6}
 .imp-banner{margin:0 0 10px;padding:10px 12px;border-radius:12px;font-size:13.5px;line-height:1.45}.imp-banner.demo{background:#E7E1F6;color:#2E2363}.imp-banner.sim{background:var(--warn-l);color:var(--warn)}
 .imp-docs{display:flex;flex-direction:column;gap:8px}.imp-doc{display:flex;gap:12px;align-items:flex-start;background:#fff;border-radius:16px;padding:12px 14px;cursor:pointer}.imp-doc .grow{flex:1;min-width:0}.imp-doc b{display:block;font-size:15px}.imp-doc .grow>span{display:block;font-size:13px;line-height:1.4}
-.imp-recu{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:700;min-width:52px;min-height:44px}.imp-recu input{width:22px;height:22px;margin:0;accent-color:var(--teal)}
+.imp-lu{display:block;margin-top:4px;font-size:13px;font-weight:700;color:#0E6B4F}.imp-pdf{display:inline-flex!important;align-items:center;justify-content:center;margin-top:8px;min-height:38px;padding:0 14px;font-size:14px;cursor:pointer}.imp-pdf[aria-disabled]{opacity:.5;pointer-events:none}.imp-lecture{display:flex;flex-direction:column;gap:8px}.imp-lecture .tiny{color:var(--ink)!important;font-size:13.5px;margin:0}.imp-lecture .f{display:block}.imp-cand{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1.5px solid var(--line,#D6E9EB);border-radius:12px;cursor:pointer}.imp-cand>span{display:flex;flex-direction:column;flex:1}.imp-cand input[type=radio]{margin-top:3px;accent-color:var(--teal)}.imp-seg{display:flex;gap:16px}.imp-alerte{margin:0;padding:9px 11px;border-radius:10px;background:#FFF1D6;color:var(--ink);font-size:13.5px}.imp-recu{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:700;min-width:52px;min-height:44px}.imp-recu input{width:22px;height:22px;margin:0;accent-color:var(--teal)}
 .imp-res{display:flex;flex-direction:column;gap:2px;background:var(--teal);color:#fff;border-radius:18px;padding:14px 16px;margin:0 0 6px}.imp-res>span{font-size:13px;opacity:.92}.imp-res b{font:800 26px Outfit,sans-serif;line-height:1.15}.imp-res .imp-g{color:#fff;text-decoration-color:#fff}
 .imp-row2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}.imp-row2 .btn{min-height:46px;font-size:14px;padding:0 8px}
 .imp-lines{padding:4px 16px}.imp-line{display:flex;gap:10px;justify-content:space-between;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}.imp-line:last-child{border-bottom:0}.imp-line b{white-space:nowrap}.imp-line.imp-minus b{color:var(--pos)}.imp-line.tot{font-weight:700;background:var(--teal-l);margin:0 -16px;padding:9px 16px}
