@@ -376,7 +376,7 @@ async function importerDoc(k, file) {
       { 'imp-avis-ok': () => { const v = c => document.getElementById('impAv-' + c).value.trim(), dd = saved();
           dd.avisPrecedent = { ...(dd.avisPrecedent || {}), rfr: nombre(v('rfr')) || undefined, parts: nombre(v('parts')) || undefined, impot: v('impot') ? nombre(v('impot')) : undefined, taux: v('taux') ? nombre(v('taux')) : undefined, an: r.an || undefined };
           if (v('taux')) { dd.pas ||= {}; dd.pas.taux = nombre(v('taux')); }
-          dd.docs.avis = { recu: true, lu: today(), resume: [v('rfr') && 'RFR ' + v('rfr') + ' €', v('taux') && 'taux ' + v('taux') + ' %'].filter(Boolean).join(' · ') };
+          dd.docs.avis = { recu: true, lu: today(), resume: [v('rfr') && 'RFR ' + eur(nombre(v('rfr'))), v('impot') && 'impôt ' + eur(nombre(v('impot'))), v('taux') && 'taux ' + String(nombre(v('taux'))).replace('.', ',') + ' %'].filter(Boolean).join(' · ') };
           save(); closeSheet(); toast('Avis d’impôt enregistré.'); render(); } });
     return;
   }
