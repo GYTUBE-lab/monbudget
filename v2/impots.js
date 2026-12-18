@@ -333,6 +333,9 @@ PAGES.impdocs = function () {
 
 /* ---------- Lire les PDF des documents (sur l'appareil ; le PDF n'est jamais gardé) ----------
    Les montants trouvés sont proposés, l'utilisateur choisit et confirme ; rien n'est reporté sans son accord. */
+/* Revenus déclarés lus sur l'avis : [champ, libellé, mots qui les annoncent] */
+const AVIS_REV = [['pensions1AS', 'Pensions, retraites (1AS)', [[/pensions?|retraites?|rentes/, 5]]], ['salaires1AJ', 'Salaires (1AJ)', [[/salaires|traitements/, 5]]],
+  ['chomage1AP', 'Chômage (1AP)', [[/chomage|allocations? d'aide/, 5]]], ['dividendes2DC', 'Dividendes (2DC)', [[/dividendes|revenus distribues/, 5]]], ['interets2TR', 'Intérêts (2TR)', [[/interets|produits de placement/, 5]]]];
 const LISIBLES = { 'ret-base': 'retraite', 'ret-compl': 'retraite', chomage: 'chomage', avis: 'avis' };
 const MT_RE = /(-?\d{1,3}(?:[ \u00a0\u202f.]\d{3})+(?:,\d{2})?|-?\d+(?:,\d{2})?)\s*(?:€|euros?\b)?/g;
 const nombre = t => Number(String(t).replace(/[ \u00a0\u202f.]/g, '').replace(',', '.')) || 0;
@@ -352,7 +355,8 @@ function lireDoc(k, txt) {
     const n = normL(txt), g = re => { const m = n.match(re); return m ? m[1] : null; };
     return { type: 'avis', an: g(/revenus (?:de )?(20\d\d)/), rfr: g(/revenu fiscal de reference[^\d]{0,40}(\d[\d \u00a0\u202f.]*\d)/), parts: g(/nombre de parts[^\d]{0,20}(\d+(?:[,.]\d+)?)/),
       impot: g(/(?:impot sur le revenu net|impot net|total de votre imposition nette|montant de votre impot|impot sur le revenu du)[^\d-]{0,60}(-?\d[\d \u00a0\u202f.]*(?:,\d\d)?)/),
-      taux: g(/taux (?:personnalise |de prelevement a la source |de prelevement )[^%\d]{0,60}(\d+(?:[,.]\d+)?)\s*%/) || g(/taux[^%\d]{0,40}(\d+(?:[,.]\d+)?)\s*%/) };
+      taux: g(/taux (?:personnalise |de prelevement a la source |de prelevement )[^%\d]{0,60}(\d+(?:[,.]\d+)?)\s*%/) || g(/taux[^%\d]{0,40}(\d+(?:[,.]\d+)?)\s*%/),
+      revenus: Object.fromEntries(AVIS_REV.map(([k, , bons]) => [k, candidats(txt, bons, /abattement|deduction|deductible|10 ?%|csg|global|net imposable|revenu fiscal|imposition|impot|taux|prelevement/)[0]?.v || 0])) };
   }
   const bons = LISIBLES[k] === 'chomage' ? [[/imposable/, 5], [/a declarer|declare/, 4], [/montant|total/, 1], [/allocation|are\b/, 1]]
     : [[/net imposable|montant imposable/, 6], [/imposable/, 4], [/a declarer|declare a l'administration|montant declare/, 5], [/total|annuel|montant/, 1]];
@@ -371,13 +375,31 @@ async function importerDoc(k, file) {
     const champs = [['rfr', 'Revenu fiscal de référence (€)'], ['parts', 'Nombre de parts'], ['impot', 'Impôt sur le revenu (€)'], ['taux', 'Taux de prélèvement à la source (%)']];
     if (!champs.some(([c]) => r[c])) { toast('Aucun montant reconnu dans ce PDF : cochez « Reçu » et saisissez les montants à la main.', 4500); return; }
     openSheet('Avis d’impôt lu', `<div class="imp-lecture">${diffAn}<p class="tiny">Vérifiez et corrigez si besoin. Ces chiffres servent de repère « avis de l’an dernier » et pour le prélèvement à la source.</p>
-      ${champs.map(([c, l]) => `<label class="f">${l}<input id="impAv-${c}" inputmode="decimal" value="${esc((r[c] || '').replace(/[ \u00a0\u202f]/g, ' ').trim())}" placeholder="non trouvé"></label>`).join('')}</div>`,
+      ${champs.map(([c, l]) => `<label class="f">${l}<input id="impAv-${c}" inputmode="decimal" value="${esc((r[c] || '').replace(/[ \u00a0\u202f]/g, ' ').trim())}" placeholder="non trouvé"></label>`).join('')}
+      ${AVIS_REV.some(([k]) => r.revenus[k]) ? `<p class="f" style="margin-top:12px">Revenus déclarés${r.an ? ' pour ' + esc(r.an) : ''}, lus sur l’avis</p>
+        ${AVIS_REV.filter(([k]) => r.revenus[k]).map(([k, l]) => `<label class="f">${l}<input id="impRv-${k}" inputmode="decimal" value="${Math.round(r.revenus[k])}"></label>`).join('')}
+        <p class="tiny">Pour un couple, l’avis additionne les deux déclarants : corrigez ensuite la répartition (1AS / 1BS…).</p>
+        ${r.an && r.an !== y ? `<label class="imp-chk"><input type="checkbox" id="impRvAn" checked><span>Remplir l’année ${esc(r.an)} avec ces montants, pour comparer</span></label>` : ''}
+        <label class="imp-chk"><input type="checkbox" id="impRvDep"><span>Point de départ pour ${y} : mettre ces montants dans les cases encore vides (les montants suivis depuis vos opérations ou déjà saisis ne changent pas)</span></label>` : ''}</div>`,
       '<button type="button" class="btn ghost" style="flex:1" data-act="close">Annuler</button><button type="button" class="btn" style="flex:1" data-act="imp-avis-ok">Enregistrer</button>',
       { 'imp-avis-ok': () => { const v = c => document.getElementById('impAv-' + c).value.trim(), dd = saved();
           dd.avisPrecedent = { ...(dd.avisPrecedent || {}), rfr: nombre(v('rfr')) || undefined, parts: nombre(v('parts')) || undefined, impot: v('impot') ? nombre(v('impot')) : undefined, taux: v('taux') ? nombre(v('taux')) : undefined, an: r.an || undefined };
           if (v('taux')) { dd.pas ||= {}; dd.pas.taux = nombre(v('taux')); }
+          const rv = Object.fromEntries(AVIS_REV.map(([k]) => [k, nombre(document.getElementById('impRv-' + k)?.value || 0)]).filter(([, x]) => x > 0));
+          if (Object.keys(rv).length) dd.avisPrecedent.revenus = rv;
+          const remplir = (yy, seulVides) => { let n = 0; yy.manuel ||= {}; const ops = fromOperations();
+            for (const [k, x] of Object.entries(rv)) { const path = 'revenus.' + k, nat = Object.keys(SUIVI).find(z => SUIVI[z] === path);
+              if (seulVides && (C.num(getP(yy, path)) > 0 || (nat && ops[nat] > 0 && !yy.manuel[path]))) continue;
+              setP(yy, path, String(x)); yy.manuel[path] = true; n++; }
+            return n; };
+          let msg = [];
+          if (r.an && r.an !== y && document.getElementById('impRvAn')?.checked) { const s2 = store(), neuve = !s2.annees[r.an]; if (neuve) s2.annees[r.an] = nouvelleAnnee(s2, r.an); const y2 = s2.annees[r.an];
+            if (neuve && !Object.keys(y2.foyer || {}).length) { y2.foyer = JSON.parse(JSON.stringify(dd.foyer || {})); y2.situations = JSON.parse(JSON.stringify(dd.situations || {})); y2.reprisDe = y; }   // même profil que l'année affichée
+            for (const [kk, vv] of Object.entries(blankAnnee())) if (!y2[kk] || typeof y2[kk] !== 'object') y2[kk] = vv;
+            const n2 = remplir(y2, true); if (n2) msg.push(`${n2} montant${n2 > 1 ? 's' : ''} mis dans l’année ${r.an}`); }
+          if (document.getElementById('impRvDep')?.checked) { const n3 = remplir(dd, true); msg.push(n3 ? `${n3} case${n3 > 1 ? 's' : ''} vide${n3 > 1 ? 's' : ''} remplie${n3 > 1 ? 's' : ''} pour ${y}` : `aucune case vide à remplir pour ${y}`); }
           dd.docs.avis = { recu: true, lu: today(), resume: [v('rfr') && 'RFR ' + eur(nombre(v('rfr'))), v('impot') && 'impôt ' + eur(nombre(v('impot'))), v('taux') && 'taux ' + String(nombre(v('taux'))).replace('.', ',') + ' %'].filter(Boolean).join(' · ') };
-          save(); closeSheet(); toast('Avis d’impôt enregistré.'); render(); } });
+          save(); closeSheet(); toast('Avis d’impôt enregistré' + (msg.length ? ' : ' + msg.join(', ') : '') + '.', 4500); render(); } });
     return;
   }
   if (!r.cands.length) { toast('Aucun montant imposable reconnu dans ce PDF : cochez « Reçu » et saisissez le montant à la main.', 4500); return; }
