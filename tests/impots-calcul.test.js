@@ -19,7 +19,7 @@ show('Maquette + case W + meublé non classé 11 840 €', r2); eq('parts W', r2
 /* 3. Exemple Guadeloupe du nouveau simulateur : 13 400 € de recettes, classé et non classé */
 const g = c => I.calculer({ foyer: { situation: 'celibataire', naissance: 1958, residence: 'dom30' }, revenus: { meuble: { classe: c, airbnb: 8400, booking: 3100, direct: 1900 } } }, 2026);
 const gN = g(false), gC = g(true); show('Guadeloupe, meublé non classé (règles 2025 provisoires pour 2026)', gN); show('Guadeloupe, meublé classé', gC);
-eq('provisoire 2026', gN.provisoire, true); eq('PS non classé', gN.ps, Math.round(13400 * 0.7 * 0.186)); eq('PS classé', gC.ps, Math.round(13400 * 0.5 * 0.186));
+eq('2026 : règles de la loi 2027 votée', gN.provisoire, false); eq('2027 : provisoire (règles 2026)', I.calculer({ revenus: { pensions1AS: 20000 } }, 2027).provisoire, true); eq('PS non classé', gN.ps, Math.round(13400 * 0.7 * 0.186)); eq('PS classé', gC.ps, Math.round(13400 * 0.5 * 0.186));
 
 /* 4. Contrôles indépendants du barème et du quotient familial */
 eq('barème 30 000 € 1 part', Math.round(I.impotBareme(30000, 1, I.PARAMS[2025])), 2104);
@@ -77,5 +77,15 @@ const ts = I.calculer({ foyer: { situation: 'celibataire', naissance: 1975 }, re
 eq('recettes sans la taxe du direct', ts.recettesMeuble, 9000); eq('note taxe', /Taxe de séjour comprise/.test(ts.lignes.find(l => l.cle === 'meuble').note), true);
 eq('case 5NH sans la taxe', I.cases({ revenus: { meuble: { classe: false, airbnb: 5000, direct: 4200, taxeDirect: 200 } } }).find(c => c.case === '5NH').valeur, 9000);
 eq('taxe plus grande que le direct', I.calculer({ revenus: { meuble: { direct: 100, taxeDirect: 500 } } }, 2025).recettesMeuble, 0);
+
+/* Revenus 2026 : loi de finances 2027 votée (barème +2,2 %, abattement pensions plafonné à 1 000 € par foyer, exception d'un an) */
+const r26 = (pens, extra = {}) => I.calculer({ foyer: { situation: 'celibataire', naissance: 1952, residence: 'hexagone' }, revenus: { pensions1AS: pens }, ...extra }, 2026);
+const a26 = r26(25000), ab = r => r.lignes.find(l => l.cle === 'abatPensions')?.montant;
+show('Revenus 2026 : retraite 25 000 €', a26);
+eq('2026 : abattement plafonné à 1 000 €', ab(a26), -1000); eq('2026 : 1re tranche', I.PARAMS[2026].bareme[0][0], 11855); eq('2026 : statut affiché', /votée/.test(a26.statut), true);
+eq('2026 : petite pension, 10 % sous le plafond', ab(r26(8000)), -800); eq('2026 : minimum par personne', ab(r26(3000)), -464);
+eq('2026 : exception d’un an (ancien plafond)', ab(r26(25000, { exceptionPensions: true })), -2500); eq('2026 : exception plafonnée à 4 439 €', ab(r26(60000, { exceptionPensions: true })), -4439);
+eq('2025 : inchangé', ab(I.calculer({ revenus: { pensions1AS: 25000 } }, 2025)), -2500); eq('2025 : exception sans effet', ab(I.calculer({ revenus: { pensions1AS: 60000 }, exceptionPensions: true }, 2025)), -4439);
+eq('2026 : reprend les taux 2025', I.calculer({ revenus: { meuble: { classe: false, direct: 10000 } } }, 2026).ps, Math.round(10000 * 0.7 * 0.186));
 
 console.log(`\n${ok} vérifications réussies, ${ko} en échec.`); process.exit(ko ? 1 : 0);

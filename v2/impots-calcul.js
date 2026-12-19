@@ -33,11 +33,31 @@ const PARAMS = Object.freeze({
     scolarite: Object.freeze({ college: 61, lycee: 153, superieur: 183 }), // par enfant
     per: Object.freeze({ plancher: 4637 }),                                // plafond minimum des versements 2025 (10 % du PASS 2024)
     recouvrement: Object.freeze({ seuil: 61, seuilApresCredit: 12 })
+  }),
+  /* Revenus 2026 : loi de finances 2027 votée le 18/12/2026 (lecture définitive), pas encore publiée au Journal officiel.
+     Tirés du texte voté : barème indexé de 2,2 % (art. 2) et plafond de l'abattement de 10 % des pensions à 1 000 € par foyer (art. 3),
+     avec une exception d'un an pour les foyers déjà retraités et non imposables sur leurs revenus 2025 (ancien plafond).
+     Estimés (+2,2 %, à confirmer à la publication) : quotient familial, décote, minimums des déductions de 10 %, abattement des personnes âgées.
+     Inchangés : taux, régimes micro, prélèvements sociaux, réductions. */
+  2026: Object.freeze({
+    verifie: false,
+    statut: 'loi 2027 votée le 18/12/2026, en attente de publication',
+    libelle: 'Revenus 2026 (déclaration 2027)',
+    bareme: Object.freeze([[11855, 0], [30230, 0.11], [86438, 0.30], [185919, 0.41], [Infinity, 0.45]]),
+    qf: Object.freeze({ demiPart: 1847, caseL: 1103, parentIsole2DemiParts: 4356, complementInvalide: 1841 }),
+    decote: Object.freeze({ seul: 917, couple: 1516, taux: 0.4525 }),
+    pensions10: Object.freeze({ min: 464, max: 1000, maxException: 4439 }),
+    salaires10: Object.freeze({ min: 520, max: 14875 }),
+    agees: Object.freeze({ seuil1: 18059, montant1: 2884, seuil2: 29055, montant2: 1442 }),
+    per: Object.freeze({ plancher: 4710 })                                 // 10 % du PASS 2025 (47 100 €)
   })
 });
-/* En attendant la loi de finances 2027, les revenus 2026 sont estimés avec les règles 2025. */
+/* Une année ne reprend de l'année d'avant que ce qu'elle ne redéfinit pas (taux, régimes micro, réductions…). */
+const ANNEES = Object.keys(PARAMS).map(Number).sort((x, y) => x - y);
+const COMPLET = {}; ANNEES.forEach((y, i) => { COMPLET[y] = Object.freeze({ ...(i ? COMPLET[ANNEES[i - 1]] : {}), ...PARAMS[y] }); });
+/* Année sans règles connues : celles de la dernière année connue, en attendant (provisoire). */
 /* an : l'année des revenus demandée (pour les âges et les années citées) ; p : ses règles, ou celles de 2025 en attendant (provisoire) */
-const anneeParams = an => PARAMS[an] ? { an: Number(an), p: PARAMS[an], provisoire: false } : { an: Number(an) > 2000 ? Number(an) : 2025, p: PARAMS[2025], provisoire: true };
+const anneeParams = an => { const y = Number(an); if (COMPLET[y]) return { an: y, p: COMPLET[y], provisoire: false }; const der = ANNEES.filter(x => x <= y).pop() || ANNEES[0]; return { an: y > 2000 ? y : der, p: COMPLET[der], provisoire: true, reglesDe: der }; };
 
 /* ---------- Entrées sûres : vide = 0, virgule ou point, jamais NaN ---------- */
 function num(v) {
@@ -87,7 +107,7 @@ function partsDuFoyer(f) {
 
 /* ---------- Calcul complet ---------- */
 function calculer(entree, annee) {
-  const { an, p, provisoire } = anneeParams(annee);
+  const { an, p, provisoire, reglesDe } = anneeParams(annee);
   const f = entree.foyer || {}, r = entree.revenus || {}, c = entree.charges || {}, d = entree.reductions || {}, s = entree.pas || {};
   const L = [];                                  // lignes du détail, dans l'ordre
   const alertes = [];                            // vérification & audit
@@ -112,10 +132,12 @@ function calculer(entree, annee) {
   const totPens = pens[0] + pens[1];
   let abatPens = 0;
   if (totPens) {
+    const exc = !!(p.pensions10.maxException && entree.exceptionPensions), plaf = exc ? p.pensions10.maxException : p.pensions10.max;
     const parPersonne = pens.map(v => (v ? Math.min(Math.max(v * 0.10, p.pensions10.min), v) : 0));
-    abatPens = Math.min(parPersonne[0] + parPersonne[1], p.pensions10.max);
+    abatPens = Math.min(parPersonne[0] + parPersonne[1], plaf);
     add('pensions', 'Pensions et retraites (1AS, 1BS)', totPens);
-    add('abatPensions', '− abattement de 10 %', -abatPens, { note: `minimum ${p.pensions10.min} € par personne, maximum ${p.pensions10.max} € par foyer` });
+    add('abatPensions', '− abattement de 10 %', -abatPens, { note: `minimum ${p.pensions10.min} € par personne, maximum ${plaf.toLocaleString('fr-FR')} € par foyer` + (exc ? ' (exception d’un an : foyer non imposable sur ses revenus de l’année d’avant)' : p.pensions10.maxException ? ` (nouveau plafond, au lieu de ${p.pensions10.maxException.toLocaleString('fr-FR')} €)` : '') });
+    if (p.pensions10.maxException && !exc && parPersonne[0] + parPersonne[1] > plaf) alertes.push({ niveau: 'info', texte: `Nouveau plafond de l’abattement sur les pensions : ${plaf.toLocaleString('fr-FR')} € par foyer au lieu de ${p.pensions10.maxException.toLocaleString('fr-FR')} €. Un foyer non imposable sur ses revenus de l’année d’avant garde l’ancien plafond pour cette année.` });
   }
 
   /* 2. Revenus de capitaux mobiliers */
@@ -347,7 +369,7 @@ function calculer(entree, annee) {
   }
 
   return {
-    annee: an, provisoire, params: p, parts: P.parts, couple: P.couple,
+    annee: an, provisoire, reglesDe, params: p, statut: p.verifie === false ? p.statut : '', parts: P.parts, couple: P.couple,
     rbg, rng, imposable, impotBrutBareme: arr(impTout), impotNet, pfu, ps, total, solde, soldeTexte,
     tmi, tauxMoyen, recettesMeuble: recettes, plafondMeuble: regime ? regime.plafond : null,
     lignes: L, alertes, comparaisonRCM

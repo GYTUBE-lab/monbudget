@@ -568,7 +568,10 @@ const entreeDe = d => {
   const s = d.situations || {}, red = { ...(d.reductions || {}) }, ch = { ...(d.charges || {}) }, rev = { ...(d.revenus || {}) };
   DEP_LISTE.forEach(([k, , , [bloc, ...champs]]) => { if (!s[k]) champs.forEach(c => { delete (bloc === 'charges' ? ch : red)[c]; }); });
   Object.entries(REVENUS_SIT).forEach(([k, champs]) => { if (!s[k]) champs.forEach(c => { delete rev[c]; }); });
-  return { foyer: d.foyer, revenus: rev, charges: ch, reductions: red, pas: d.pas };
+  /* Exception d'un an (loi 2027) : foyer déjà retraité et non imposable sur les revenus de l'année d'avant, d'après l'avis enregistré. */
+  const av = d.avisPrecedent || {}, impAv = av.impot === undefined || av.impot === '' ? null : Number(av.impot), pensAv = av.revenus ? Number(av.revenus.pensions1AS || 0) + Number(av.revenus.pensions1BS || 0) : null;
+  const exceptionPensions = impAv !== null && impAv < 61 && (pensAv === null || pensAv > 0);
+  return { foyer: d.foyer, revenus: rev, charges: ch, reductions: red, pas: d.pas, exceptionPensions };
 };
 function depensesSheet() {
   const d = cur(), s = d.situations || {}, enfants = C.num(d.foyer?.enfants) > 0;
@@ -604,7 +607,7 @@ PAGES.impcalc = function () {
   const e0 = E, plusDons = C.calculer({ ...e0, reductions: { ...e0.reductions, dons7UF: C.num(e0.reductions.dons7UF) + 200 } }, an());
   const lvl = { erreur: 'Erreur', attention: 'À vérifier', conseil: 'Piste', info: 'Info' };
   return top('Estimer mon impôt', 'impots') + `<main class="imp">${banner()}${noteNaissance(d)}
-    ${resultCard(r, `${proj ? `Estimation sur toute l’année ${an()} (montants jusqu’à fin ${MOIS[projMois(d) - 1]})` : `Revenus ${an()}`}${r.provisoire ? ' · règles 2025 provisoires' : ''} · ${String(r.parts).replace('.', ',')} part${r.parts > 1 ? 's' : ''}`)}
+    ${resultCard(r, `${proj ? `Estimation sur toute l’année ${an()} (montants jusqu’à fin ${MOIS[projMois(d) - 1]})` : `Revenus ${an()}`}${r.provisoire ? ' · règles ' + r.reglesDe + ' provisoires' : r.statut ? ' · ' + r.statut : ''} · ${String(r.parts).replace('.', ',')} part${r.parts > 1 ? 's' : ''}`)}
     ${d.avisPrecedent?.impot ? `<p class="tiny" style="margin:6px 4px">Avis de l’an dernier : ${eur(d.avisPrecedent.impot)} d’impôt · ${g('rfr', 'revenu fiscal de référence')} ${eur(d.avisPrecedent.rfr)}</p>` : ''}
     ${!ui.impDemo && !ui.impSim ? `<div class="imp-row2"><button class="btn ghost" data-imp-act="sim-on">Faire une simulation</button><button class="btn ghost" data-imp-act="prefill">Reprendre mes opérations</button></div>` : ''}
     <div class="sec">Mes montants de l’année</div><section class="card imp-form">
