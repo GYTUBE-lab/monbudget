@@ -548,21 +548,21 @@ function monthFlows(m, acc = '') {
    Déjà passé = opérations réelles jusqu'à aujourd'hui ; à venir = le reste (échéances, carte différée à débiter). Ne modifie rien. */
 function cashMonth(m, g = 'all', acc = '') {
   const cur = thisMonth(), t0 = today(), lo = endOfMonth(addMonths(m, -1)), hi = endOfMonth(m), nx = endOfMonth(addMonths(m, 1));
-  const r = { inDone: 0, outDone: 0, inNext: 0, outNext: 0, card: 0, cardDates: new Set(), cardFrom: new Set(), nextCard: 0, nextCardDates: new Set() };
+  const r = { inDone: 0, outDone: 0, inNext: 0, outNext: 0, card: 0, cardDates: new Set(), cardFrom: new Set(), nextCard: 0, nextCardDates: new Set(), cardItems: [], nextCardItems: [] };
   const accOk = id => { const a = accountById(id); return a && !a.archived && (!acc || id === acc); };
   const share = (cat, splits, amount) => splits?.length ? splits.filter(l => inView(l.category, g)).reduce((x, l) => x + l.amount, 0) : (inView(cat, g) ? amount : 0);
   const add = (v, done) => { if (v > 0) { if (done) r.inDone += v; else r.inNext += v; } else if (v < 0) { if (done) r.outDone -= v; else r.outNext -= v; } };
   for (const t of state.transactions) {
     if (isPlanned(t) || t.treatment === 'settlement' || !accOk(t.account)) continue;
     const d = cashDate(t);
-    if (t.payment === 'deferred' && t.date.startsWith(m) && d > hi && d <= nx) { const v = share(t.category, t.splits, t.amount) * (t.type === 'income' ? -1 : 1); if (v) { r.nextCard += v; r.nextCardDates.add(d); } }
+    if (t.payment === 'deferred' && t.date.startsWith(m) && d > hi && d <= nx) { const v = share(t.category, t.splits, t.amount) * (t.type === 'income' ? -1 : 1); if (v) { r.nextCard += v; r.nextCardDates.add(d); r.nextCardItems.push({ date: t.date, debit: d, label: t.label, category: t.category, amount: v, id: t.id }); } }
     if (d <= lo || d > hi) continue;
     let v;
     if (t.treatment === 'transfer') { if (!acc) continue; v = cashDelta(t); }
     else v = share(t.category, t.splits, t.amount) * (t.type === 'income' ? 1 : -1);
     if (!v) continue;
     add(v, d <= t0);
-    if (t.payment === 'deferred') { r.card -= v; r.cardDates.add(d); r.cardFrom.add(t.date.slice(0, 7)); }
+    if (t.payment === 'deferred') { r.card -= v; r.cardDates.add(d); r.cardFrom.add(t.date.slice(0, 7)); r.cardItems.push({ date: t.date, debit: d, label: t.label, category: t.category, amount: -v, id: t.id }); }
   }
   if (m >= cur) for (let mm = cur; mm <= addMonths(m, 1); mm = addMonths(mm, 1)) {
     for (const d of dueList(mm)) {
@@ -572,10 +572,10 @@ function cashMonth(m, g = 'all', acc = '') {
       let cd = d.tx ? cashDate(d.tx) : d.date, isCard = !!d.tx && d.tx.payment === 'deferred';
       if (!d.tx && s && s.payment === 'card' && isDeferredAcc(a)) { cd = dueDateFor(a, d.date); isCard = true; }
       const v = share(d.category, d.tx?.splits, d.amount) * (d.type === 'income' ? 1 : -1); if (!v) continue;
-      if (isCard && d.date.startsWith(m) && cd > hi && cd <= nx) { r.nextCard -= v; r.nextCardDates.add(cd); }
+      if (isCard && d.date.startsWith(m) && cd > hi && cd <= nx) { r.nextCard -= v; r.nextCardDates.add(cd); r.nextCardItems.push({ date: d.date, debit: cd, label: d.label, category: d.category, amount: -v, planned: true }); }
       if (cd <= lo || cd > hi || mm > m) continue;
       add(v, false);
-      if (isCard) { r.card -= v; r.cardDates.add(cd); r.cardFrom.add(d.date.slice(0, 7)); }
+      if (isCard) { r.card -= v; r.cardDates.add(cd); r.cardFrom.add(d.date.slice(0, 7)); r.cardItems.push({ date: d.date, debit: cd, label: d.label, category: d.category, amount: -v, planned: true }); }
     }
   }
   r.in = r.inDone + r.inNext; r.out = r.outDone + r.outNext; r.net = r.in - r.out;

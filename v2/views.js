@@ -344,15 +344,29 @@ function cashBlock(m, g, acc) {
   let h = `<div class="cm"><div class="cm-h">En ${esc(monL)}, sur le compte${g !== 'all' ? ' · ' + esc(g === 'perso' ? 'Personnel' : groupName(g)) : ''}</div>`;
   h += `<div class="cm-row"><span>Entrées</span><b class="pos num">+${moneyR(c.in)}</b></div>${bar(c.inDone, c.in, 'in')}${split(c.inDone, c.inNext, 'déjà reçus')}`;
   h += `<div class="cm-row" style="margin-top:10px"><span>Sorties</span><b class="num" style="color:var(--neg)">−${moneyR(c.out)}</b></div>${bar(c.outDone, c.out, 'out')}${split(c.outDone, c.outNext, 'déjà sortis')}`;
-  if (c.card > 0) h += `<div class="cm-card">${ic('card', 16)}<span>dont <b>${money(c.card)}</b> de carte différée${c.cardFrom.size ? ' (achats de ' + esc([...c.cardFrom].sort().map(mname).join(' et ')) + ')' : ''}, <b>prélevés le ${fr(c.cardDates)}</b></span></div>`;
+  if (c.card > 0) h += `<button type="button" class="cm-card cm-btn" data-act="card-detail" data-m="${m}" data-g="${esc(g)}" data-acc="${esc(acc || '')}" data-w="now" aria-label="Voir le détail de la carte différée">${ic('card', 16)}<span>dont <b>${money(c.card)}</b> de carte différée${c.cardFrom.size ? ' (achats de ' + esc([...c.cardFrom].sort().map(mname).join(' et ')) + ')' : ''}, <b>prélevés le ${fr(c.cardDates)}</b></span><span class="cm-chev" aria-hidden="true">›</span></button>`;
   h += `<div class="cm-tot"><span><b>${esc(mon)}</b> <span class="tiny">entrées − sorties</span></span><b class="num ${c.net < 0 ? 'neg' : 'pos'}">${c.net > 0 ? '+' : c.net < 0 ? '−' : ''}${moneyR(Math.abs(c.net))}</b></div>`;
   h += `<div class="cm-end"><b>Sur le compte au ${dateFR(endOfMonth(m)).slice(0, 5)}${m >= cur ? ' <span class="tiny">(prévu)</span>' : ''}</b><b class="num big2">${money(c.end)}</b></div>`;
   if (g !== 'all') { // vue Personnel (ou autre activité) : le solde, lui, est celui de tout le compte
     const all = cashMonth(m, 'all', acc), oi = all.in - c.in, oo = all.out - c.out;
     if (oi || oo) h += `<div class="tiny" style="margin-top:-2px">Tout le compte, ${esc(g === 'perso' ? tabGroups().map(x => x.name).join(', ') : 'Personnel')} compris : ${oi ? '+' + moneyR(oi) + ' d’entrées' : ''}${oi && oo ? ', ' : ''}${oo ? '−' + moneyR(oo) + ' de sorties' : ''}</div>`;
   }
-  if (c.nextCard > 0) h += `<div class="cm-next">${ic('r', 16)}<span>Achats carte de ${esc(monL)} : <b>${money(c.nextCard)}</b>, prélevés le ${fr(c.nextCardDates)} → comptés en <b>${esc(mname(addMonths(m, 1)))}</b></span></div>`;
+  if (c.nextCard > 0) h += `<button type="button" class="cm-next cm-btn" data-act="card-detail" data-m="${m}" data-g="${esc(g)}" data-acc="${esc(acc || '')}" data-w="next" aria-label="Voir le détail des achats carte de ${esc(monL)}">${ic('r', 16)}<span>Achats carte de ${esc(monL)} : <b>${money(c.nextCard)}</b>, prélevés le ${fr(c.nextCardDates)} → comptés en <b>${esc(mname(addMonths(m, 1)))}</b></span><span class="cm-chev" aria-hidden="true">›</span></button>`;
   return h + '</div>';
+}
+/* Détail d'une ligne carte différée de l'accueil (lecture seule) */
+function cardDetailSheet(m, g, acc, w) {
+  const c = cashMonth(m, g, acc), items = (w === 'next' ? c.nextCardItems : c.cardItems).slice().sort((a, b) => a.date.localeCompare(b.date) || a.label.localeCompare(b.label));
+  const tot = w === 'next' ? c.nextCard : c.card, MO = ym => MONTHS[Number(ym.slice(5)) - 1].toLowerCase();
+  const from = [...new Set(items.map(i => i.date.slice(0, 7)))].sort().map(MO).join(' et ');
+  const debits = [...new Set(items.map(i => i.debit))].sort().map(d => dateFR(d).slice(0, 5)).join(', ');
+  const nP = items.filter(i => i.planned).length;
+  const row = i => { const inner = `<span class="grow"><span class="t" style="display:block">${esc(i.label)}</span><span class="s" style="display:block">${dateFR(i.date).slice(0, 5)} · ${esc(i.category || '')}${i.planned ? ' · prévu (échéance)' : ''}</span></span><span class="amt ${i.amount < 0 ? 'pos' : 'neg'}">${i.amount < 0 ? '+' : '−'}${money(Math.abs(i.amount))}</span>`;
+    return i.id ? `<button class="row-item" data-act="edit-tx" data-id="${esc(i.id)}">${inner}</button>` : `<div class="row-item">${inner}</div>`; };
+  const body = `<div class="card" style="background:var(--bg);display:flex;justify-content:space-between;align-items:center;gap:8px"><span><b>${items.length} achat${items.length > 1 ? 's' : ''}${from ? ' de ' + esc(from) : ''}</b><span class="tiny" style="display:block">Prélevé${items.length > 1 ? 's' : ''} le ${debits}${g !== 'all' ? ' · vue ' + esc(g === 'perso' ? 'Personnel' : groupName(g)) : ''}</span></span><b class="neg num">−${money(tot)}</b></div>
+    <div class="card list" style="padding:0">${items.map(row).join('')}</div>
+    <p class="tiny" style="margin:0">${nP ? nP + ' ligne' + (nP > 1 ? 's' : '') + ' « prévu » : échéance payée par carte, pas encore passée. ' : ''}Touchez un achat pour l’ouvrir. Un remboursement sur la carte vient en déduction.</p>`;
+  openSheet(w === 'next' ? 'Achats carte de ' + MO(m) : 'Carte différée prélevée en ' + MO(m), body, '', {});
 }
 function envRow(e) {
   const plan = e.plan || 0, all = e.spent + plan, pct = Math.min(100, Math.round(e.spent / e.v * 100)), ppct = Math.max(0, Math.min(100, Math.round(all / e.v * 100)) - pct), over = e.spent > e.v, overP = !over && all > e.v;
@@ -1845,6 +1859,7 @@ function act(name, b) {
     case 'debt-list': debtListSheet(); break;
     case 'loan-new': loanForm(null); break;
     case 'budget': budgetSheet(b.dataset.cat); break;
+    case 'card-detail': cardDetailSheet(b.dataset.m, b.dataset.g, b.dataset.acc, b.dataset.w); break;
     case 'export-csv': download(ED.key + '-operations-' + today() + '.csv', exportCSV(), 'text/csv;charset=utf-8'); break;
     case 'export-json': download(ED.key + '-sauvegarde-' + today() + '.json', JSON.stringify(state, null, 1), 'application/json'); break;
     case 'undo-import': { const bt = state.imports.find(x => x.id === b.dataset.id); if (bt && confirm('Annuler l’import « ' + bt.name + ' » ? Ses ' + (bt.ids.length + (bt.restore?.length || 0)) + ' opérations seront retirées ou remises en « prévue ».')) { const n = undoImport(bt.id); save(); render(); toast(n + ' opérations retirées'); } break; }
