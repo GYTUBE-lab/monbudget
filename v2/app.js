@@ -1058,6 +1058,7 @@ function analyseCSV(text, accId, opt = {}) {
   const cDebit = find(hdr, ['debit']), cCredit = find(hdr, ['credit']);
   const cState = find(hdr, ['etat', 'state', 'statut']), cCur = find(hdr, ['devise', 'currency']);
   const cCat = hdr.findIndex(h => /^categorie|^category/.test(norm(h)));
+  const cType = hdr.findIndex(h => /^type$/.test(norm(h)));   // Revolut : CARD_PAYMENT, TRANSFER, ATM, TOPUP…
   if (cAmount < 0 && (cDebit < 0 || cCredit < 0)) throw Error('Colonne de montant introuvable (« Montant », ou « Débit » et « Crédit »).');
   const acc = accountById(accId); const items = []; let skipped = 0;
   for (const r of rows.slice(hi + 1)) {
@@ -1075,7 +1076,10 @@ function analyseCSV(text, accId, opt = {}) {
     const g = guessCategory(label, type, amount) || (det ? guessCategory(label + ' ' + det, type, amount) : null);
     const bankCat = cCat >= 0 ? (r[cCat] || '').trim() : '';
     const known = bankCat && state.categories.find(c => norm(c.name) === norm(bankCat));
-    items.push({ date, label, type, amount, dup, category: g?.category || known?.name || TODO_CAT, subcategory: g?.subcategory || '', note: [det ? 'Détail : ' + det : '', !g && bankCat && !known ? 'Catégorie banque : ' + bankCat : ''].filter(Boolean).join(' · ') });
+    /* Moyen de paiement d'après la banque : type Revolut, ou « Carte : … » dans le détail */
+    const tp = cType >= 0 ? norm(r[cType] || '') : '';
+    const pay = /card_payment|card payment|paiement par carte|^atm$|retrait/.test(tp) || /\bcarte\s?:/.test(norm(det)) ? 'card' : /transfer|virement|topup|top-up|exchange|rechargement/.test(tp) ? 'transfer' : '';
+    items.push({ date, label, type, amount, dup, pay, category: g?.category || known?.name || TODO_CAT, subcategory: g?.subcategory || '', note: [det ? 'Détail : ' + det : '', !g && bankCat && !known ? 'Catégorie banque : ' + bankCat : ''].filter(Boolean).join(' · ') });
   }
   /* Déjà saisie à la main (ou échéance cochée) : même compte, même montant, date proche (±4 j), libellé libre.
      L'opération existante n'est pas modifiée ; la ligne de la banque est simplement ignorée. */
@@ -1137,7 +1141,8 @@ function commitImport(name, accId, items, opt = {}) {
     }
     const t = { id: uid(), account: accId, type: it.type, date: it.date, amount: it.amount, label: it.label, category: it.category, payment: it.type === 'income' ? 'transfer' : 'directDebit', importId: batch.id, _at: Date.now() };
     if (opt.card) { t.payment = 'deferred'; t.dueDate = dueDateFor(accountById(accId), it.date); }   // ligne du relevé de carte : achat débité le 10 suivant
-    else if (t.type === 'expense' && !it.settlement && CARD_LINE.test(norm(it.label))) { // achat par carte vu sur le relevé du compte
+    else if (it.pay === 'transfer') t.payment = 'transfer';
+    else if (t.type === 'expense' && !it.settlement && (it.pay === 'card' || CARD_LINE.test(norm(it.label)))) { // achat par carte vu sur le relevé du compte
       if (isDeferredAcc(accountById(accId))) { t.payment = 'deferred'; t.dueDate = dueDateFor(accountById(accId), it.date); } else t.payment = 'card'; }
     if (it.subcategory) t.subcategory = it.subcategory;
     if (it.note) t.note = it.note;
