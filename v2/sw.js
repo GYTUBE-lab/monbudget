@@ -1,5 +1,5 @@
 // Mon Budget v2 — fonctionnement hors connexion (limité au dossier /v2/)
-const CACHE = 'mon-budget-v2-108';
+const CACHE = 'mon-budget-v2-110';
 const FILES = ['./', './index.html', './app.js', './views.js', './sync.js', './courses.js', './help.js', './look.js', './debts.js', './impots-calcul.js', './impots.js', './outils.js', './recap.js', './factures.js', './extraire.js', './manifest.webmanifest', '../config.js',
   '../icons/icon-192.png', '../icons/icon-512.png', '../icons/maskable-512.png', '../icons/apple-touch-icon.png', '../icons/favicon-32.png', '../icons/colibri.png', '../icons/colibri-branche.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
