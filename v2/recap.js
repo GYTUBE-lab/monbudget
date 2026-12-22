@@ -461,7 +461,7 @@ document.addEventListener('change', async e => {
 document.addEventListener('dragover', e => { const d = e.target.closest?.('[data-rc-drop]'); if (d) { e.preventDefault(); d.classList.add('over'); } });
 document.addEventListener('dragleave', e => e.target.closest?.('[data-rc-drop]')?.classList.remove('over'));
 document.addEventListener('drop', e => { const d = e.target.closest?.('[data-rc-drop]'); if (!d) return; e.preventDefault(); d.classList.remove('over'); ajouter(e.dataTransfer.files); });
-window.__textePdf = f => textePdf(f);
+window.__textePdf = async f => { const t = await textePdf(f); window.__textePdf.pages = textePdf.pages; return t; };
 window.__recap = { lireCsvPlateforme, lireBookingXCol, lireBookingX, lireBooking, lireAirbnb, lireCsv, csvTout, ajouter, F };
 
 const css = `

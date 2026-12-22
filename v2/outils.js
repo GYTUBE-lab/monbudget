@@ -49,7 +49,7 @@ PAGES.outils = function () {
       ${tuile('impots', 'sum', 'Mes impôts', 'Impôt estimé, ce que je recopie', '#80682F', '#57461C', { page: true })}
       ${tuile('outmasque', 'mask', 'Masquer un PDF', 'Montants, IBAN, nom…', '#5B3F8C', '#3A2660')}
       ${tuile('', 'table', 'Masquer un CSV', 'Vider des colonnes', '#3A5E7A', '#233E54', { soon: true })}
-      ${tuile('', 'bank', 'Extraire des opérations', 'Relevé bancaire, vers l’import', '#466B67', '#2C4744', { soon: true })}
+      ${tuile('outextraire', 'bank', 'Extraire des opérations', 'Relevé bancaire, vers l’import', '#466B67', '#2C4744')}
     </div>
     ${hasBung() ? `<div class="sec">Bungalow</div>
     <div class="out-grille">
