@@ -200,12 +200,23 @@ let onSavedHook = null;
 let saveCount = 0;
 function save(opts = {}) {
   saveCount++;
-  try {
-    const prev = localStorage.getItem(KEY);
-    if (prev && !opts.noHistory) { const h = JSON.parse(localStorage.getItem(KEY + '-history') || '[]'); h.unshift({ at: new Date().toISOString(), data: prev }); localStorage.setItem(KEY + '-history', JSON.stringify(h.slice(0, 5))); }
-    localStorage.setItem(KEY, JSON.stringify(state));
-    if (!opts.fromDrive) localStorage.setItem(KEY + '-savedAt', String(Date.now()));
-  } catch { alert('Enregistrement impossible sur cet appareil (mémoire pleine ou navigation privée). Faites une sauvegarde depuis Réglages › Sauvegardes.'); }
+  /* Le navigateur réserve environ 5 Mo par site (Safari sur iPhone), quelle que soit la place libre sur l'appareil.
+     Les données du jour passent d'abord ; les copies de secours (historique, avant fusion, annulation de purge) cèdent leur place si besoin. */
+  const txt = JSON.stringify(state), put = (k, v) => localStorage.setItem(k, v), del = k => { try { localStorage.removeItem(k); } catch { } };
+  let ok = false, prev = null, libere = false;
+  try { prev = localStorage.getItem(KEY); } catch { }
+  try { put(KEY, txt); ok = true; } catch {
+    for (const k of [KEY + '-purge', KEY + '-before-merge', KEY + '-history']) { del(k); libere = true; try { put(KEY, txt); ok = true; break; } catch { } }
+  }
+  if (ok && prev && prev !== txt && !opts.noHistory) {
+    let h = []; try { h = JSON.parse(localStorage.getItem(KEY + '-history') || '[]'); } catch { }
+    h.unshift({ at: new Date().toISOString(), data: prev }); h = h.slice(0, 5);
+    while (h.length) { try { put(KEY + '-history', JSON.stringify(h)); break; } catch { h.pop(); } }
+    if (!h.length) del(KEY + '-history');
+  }
+  if (ok && !opts.fromDrive) { try { put(KEY + '-savedAt', String(Date.now())); } catch { } }
+  if (ok && libere) console.info('Mon Budget : copies de secours locales réduites pour faire de la place.');
+  if (!ok) alert('Enregistrement impossible sur cet appareil : l’espace que le navigateur réserve à Mon Budget est plein (environ 5 Mo, même si l’appareil a de la place), ou la navigation privée est active. Vos données restent dans Google Drive si la synchronisation est active ; faites aussi une sauvegarde depuis Réglages › Sauvegardes.');
   if (onSavedHook && !opts.silent) onSavedHook();
 }
 const isEmptyState = s => !s?.transactions?.length && !s?.accounts?.length && !s?.schedules?.length;
