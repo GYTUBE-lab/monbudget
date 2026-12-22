@@ -106,11 +106,13 @@ function lireTexte(t, an) {
 }
 
 /* ---------- Vers l'import habituel ---------- */
+/* Type Revolut déduit du relevé PDF : « Carte : … » = paiement par carte, retrait = distributeur, « De / À : » = virement */
+const typeRev = x => /\bcarte\s?:|\bcard\s?:/i.test(x.details) ? (/retrait|distributeur|\batm\b/i.test(x.libelle) ? 'ATM' : 'CARD_PAYMENT') : /^(de|à|a|vers|from|to)\s?:/i.test(x.details) || /virement|transfer|recharg/i.test(x.libelle) ? 'TRANSFER' : '';
 const csvC = v => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
 function versCsv(l) {
   const g = l.filter(x => x.garder);
   if (X.banque === 'revolut') return ['Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance,Détails']
-    .concat(g.map(x => ['', 'Current', x.date + ' 00:00:00', x.date + ' 00:00:00', x.libelle, (x.montant / 100).toFixed(2), '0.00', 'EUR', 'COMPLETED', x.solde === null ? '' : (x.solde / 100).toFixed(2), x.details].map(csvC).join(','))).join('\n');
+    .concat(g.map(x => [typeRev(x), 'Current', x.date + ' 00:00:00', x.date + ' 00:00:00', x.libelle, (x.montant / 100).toFixed(2), '0.00', 'EUR', 'COMPLETED', x.solde === null ? '' : (x.solde / 100).toFixed(2), x.details].map(csvC).join(','))).join('\n');
   return ['Date;Libellé;Montant;Détails'].concat(g.map(x => [x.date.split('-').reverse().join('/'), x.libelle, (x.montant / 100).toFixed(2).replace('.', ','), x.details].map(v => { const s = String(v ?? ''); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(';'))).join('\n');
 }
 function envoyer() {
