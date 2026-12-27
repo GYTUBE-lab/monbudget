@@ -1165,11 +1165,26 @@ function subsTotal() {
 }
 const schedLike = (acc, amount, label, cat, sub) => state.schedules.find(s => !s.paused && s.type === 'expense' && s.account === acc && Math.abs(s.amount - amount) <= Math.max(100, s.amount * 0.1) &&
   (labelScore(s.label, label) > 0 || (s.match && labelScore(s.match, label) > 0) || (sub && s.subcategory === sub && s.category === cat)));
+/* Déjà prévu ailleurs ? Une échéance (même en pause ou terminée, avec dates au choix ou en plusieurs fois) ou un crédit / une dette de « Mes dettes » */
+function dejaProgramme(t) {
+  const d = Number(t.date.slice(8)), lab = t.bankLabel || t.label, sc = (x, y) => x && y && labelScore(x, y) > 0;
+  for (const s of state.schedules) {
+    if (s.type !== 'expense') continue;
+    const nom = sc(s.label, t.label) || sc(s.label, lab) || sc(s.match, lab) || sc(s.match, t.label);
+    const amts = s.custom?.length ? s.custom.map(x => x.amount) : [s.amount], pres = a => Math.abs(a - t.amount) <= Math.max(100, a * 0.1);
+    const jours = s.custom?.length ? s.custom.map(x => Number(x.date.slice(8))) : schedDays(s);
+    if (nom && amts.some(pres)) return true;                                                                         // même nom, montant proche (même sur un autre compte)
+    if (s.account === t.account && amts.some(a => Math.abs(a - t.amount) <= 1) && jours.some(j => Math.abs(j - d) <= 3)) return true; // même montant, même jour
+    if (t.subcategory && s.subcategory === t.subcategory && s.category === t.category && amts.some(pres)) return true;
+  }
+  const dans = (nom, x) => { const n = labelKey(nom); return n && n.length >= 3 && x && (labelKey(x) || '').includes(n); };
+  return (state.loans || []).some(l => sc(l.name, t.label) || sc(l.name, lab) || sc(l.name, t.subcategory) || dans(l.name, t.label) || dans(l.name, t.subcategory));
+}
 /* Dépenses qui reviennent chaque mois (même compte, même nom, même montant à 10 % près) sans échéance */
 function findRecurring() {
   const from = addMonths(thisMonth(), -12), groups = new Map();
   for (const t of state.transactions) {
-    if (t.type !== 'expense' || t.recurringId || isPlanned(t) || t.transferId || t.treatment === 'transfer' || t.treatment === 'settlement' || t.date.slice(0, 7) < from) continue;
+    if (t.type !== 'expense' || t.recurringId || t.debtId || t.loanId || isPlanned(t) || t.transferId || t.treatment === 'transfer' || t.treatment === 'settlement' || t.date.slice(0, 7) < from) continue;
     const k = labelKey(t.label) || (t.subcategory ? 'sub:' + norm(t.subcategory) : ''); if (!k) continue;
     const g = groups.get(t.account + '|' + k) || []; g.push(t); groups.set(t.account + '|' + k, g);
   }
@@ -1179,11 +1194,12 @@ function findRecurring() {
     const clusters = [];
     for (const t of g) { const c = clusters.find(c => Math.abs(c.ref - t.amount) <= Math.max(100, c.ref * 0.1)); if (c) { c.items.push(t); c.ref = t.amount; } else clusters.push({ ref: t.amount, items: [t] }); }
     for (const c of clusters) {
-      const months = [...new Set(c.items.map(t => t.date.slice(0, 7)))].sort(); if (months.length < 2) continue;
+      const months = [...new Set(c.items.map(t => t.date.slice(0, 7)))].sort(), abo = norm(c.items[c.items.length - 1].category || '') === 'abonnements';
+      if (months.length < (abo ? 2 : 3)) continue;                                            // hors abonnements : 3 mois de suite (2 pleins d'essence ne font pas un abonnement)
       if (months.length !== c.items.length) continue;                                         // plusieurs fois le même mois : pas un abonnement
       const last = c.items[c.items.length - 1]; if (last.date.slice(0, 7) < addMonths(thisMonth(), -2)) continue; // arrêté depuis longtemps
       const gaps = months.slice(1).map((m, i) => monthIndex(m) - monthIndex(months[i])); if (gaps.some(x => x !== 1)) continue;
-      if (schedLike(last.account, last.amount, last.label, last.category, last.subcategory)) continue;
+      if (schedLike(last.account, last.amount, last.label, last.category, last.subcategory) || c.items.some(dejaProgramme)) continue;
       const generic = !labelKey(last.label) && last.subcategory;
       out.push({ key: last.id, account: last.account, label: generic ? last.subcategory : last.label, match: last.bankLabel || last.label, amount: last.amount, day: Number(last.date.slice(8)), category: last.category, subcategory: last.subcategory || '',
         payment: last.payment === 'deferred' ? 'card' : last.payment, months: months.length, last: last.date, subs: norm(last.category || '') === 'abonnements' });
