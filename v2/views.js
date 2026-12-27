@@ -798,7 +798,7 @@ function txForm(type, opts = {}) {
   <label style="display:flex;flex-direction:column;align-items:center"><span class="label">${stp(1)}Montant</span><input name="amount" class="amount-in ${type === 'income' ? 'inc' : ''}" inputmode="decimal" autocomplete="off" placeholder="0,00 €" value="${t ? amountInput(t.amount) : opts.amount ? amountInput(opts.amount) : ''}"></label>
   <label class="f">${type === 'income' ? '<span class="lt">' + stp(2) + 'De qui / quoi ?</span>' : '<span class="lt">' + stp(2) + 'Enseigne <span class="tiny" style="font-weight:500">&nbsp;· où / à qui ?</span></span>'}<input name="label" autocomplete="off" value="${esc(t?.label || opts.label || '')}" placeholder="${type === 'income' ? 'Ex. Réservation M. …, salaire, remboursement…' : 'Ex. TotalEnergies, Carrefour, pharmacie…'}"></label><div id="lblSug" class="pills" style="margin-top:-6px"></div>
   <input type="hidden" name="category" value="${esc(cat)}"><input type="hidden" name="subcategory" value="${esc(t?.subcategory || opts.subcategory || '')}">
-  <fieldset><legend>${stp(3)}Catégorie <span id="guessNote" class="tiny" style="font-weight:500;color:var(--pos)"></span></legend><div id="catBox"></div><div id="ruleBox"></div></fieldset>
+  <fieldset><legend>${stp(3)}Catégorie <span id="guessNote" class="tiny" style="font-weight:500;color:var(--pos)"></span></legend><div id="catBox"></div><div id="ruleBox"></div><div id="sameBox"></div></fieldset>
   ${type === 'income' ? `<div id="rentBox" style="display:none;border:1px dashed var(--field);border-radius:12px;padding:10px 12px"><label class="f">Prix payé par le client (facultatif)<input name="gross" inputmode="decimal" placeholder="0,00 €" value="${t?.gross ? amountInput(t.gross) : ''}"></label><div id="rentNote" style="margin-top:6px"></div><div class="tiny" style="margin-top:4px">Montant en haut = la somme réellement reçue. La commission est déjà déduite du virement : rien à saisir en plus.</div></div>` : ''}
   <fieldset><legend>${stp(4)}${type === 'income' ? 'Reçu par' : 'Payé avec'}</legend>${payButtons(acc, pay)}${type === 'expense' && !t ? `<button type="button" class="opt" data-act="nx-pay" id="nxPayBtn" aria-pressed="false" style="width:100%;margin-top:8px">En plusieurs fois <span class="tiny" style="font-weight:500">· 3X, 4X, 10X…</span></button>` : ''}</fieldset>
   <div id="payInfo"></div>
@@ -825,7 +825,20 @@ function txForm(type, opts = {}) {
      <select id="allCats" class="in" style="display:none;margin-top:8px" data-change="pick-cat-sel" aria-label="Toutes les catégories"><option value="">Choisir une catégorie…</option>${catOptions(cur, type)}</select>
      ${c?.subs?.length ? `<div class="pills" style="margin-top:10px">${c.subs.map(s => `<button type="button" class="pill s" data-act="pick-sub" data-v="${esc(s)}" aria-pressed="${s === val('subcategory')}">${esc(s)}</button>`).join('')}</div>` : ''}`;
   };
+  /* Modifier une opération : proposer de reclasser aussi les autres du même nom (encore classées comme elle l'était) et son échéance */
+  const memes = () => { if (!isEdit || t.splits?.length || t.treatment) return { tx: [], sc: [] }; const k = labelKey(t.bankLabel || t.label); if (!k) return { tx: [], sc: [] };
+    const pareil = x => x.category === t.category && (x.subcategory || '') === (t.subcategory || '');
+    return { tx: state.transactions.filter(x => x.id !== t.id && x.type === t.type && !x.splits?.length && !x.treatment && pareil(x) && labelKey(x.bankLabel || x.label) === k),
+      sc: state.schedules.filter(s => s.type === t.type && !s.splits?.length && pareil(s) && (s.id === t.recurringId || labelKey(s.match || s.label) === k || labelKey(s.label) === k)) }; };
+  function drawSame() {
+    const box = $('#sameBox'); if (!box) return; const c = val('category'), sc = val('subcategory');
+    if (!isEdit || !c || c === TODO_CAT || (c === t.category && sc === (t.subcategory || ''))) { box.innerHTML = ''; return; }
+    const m = memes(), n = m.tx.length, ns = m.sc.length; if (!n && !ns) { box.innerHTML = ''; return; }
+    const was = sf().elements.mksame ? sf().elements.mksame.checked : true;
+    box.innerHTML = `<label class="toggle" style="margin-top:6px"><input type="checkbox" name="mksame" ${was ? 'checked' : ''}> <span>Mettre aussi en ${esc(c)}${sc ? ' › ' + esc(sc) : ''} ${n ? `les <b>${n} autre${n > 1 ? 's' : ''} opération${n > 1 ? 's' : ''} « ${esc(t.label)} »</b>` : ''}${n && ns ? ' et ' : ''}${ns ? `${ns > 1 ? 'ses ' + ns + ' échéances' : 'son échéance'}` : ''} <span class="tiny">(seulement celles encore en ${esc(t.category)}${t.subcategory ? ' › ' + esc(t.subcategory) : ''})</span></span></label>`;
+  }
   function drawRule() {
+    drawSame();
     const box = $('#ruleBox'); if (!box) return;
     const amt = parseAmount(val('amount')) || 0, rp = ruleProposal(val('label'), amt), k = rp && ruleProposalText(rp), c = val('category'), sc = val('subcategory'), r = rp ? ruleFor(val('label'), type, amt) : null;
     if (!k || !c || c === OFF_CAT || c === TODO_CAT || (r && r.category === c && (r.subcategory || '') === sc)) { box.innerHTML = r ? `<p class="tiny" style="margin:6px 0 0">Règle : « ${esc(r.match)} » → ${esc(r.category)}${r.subcategory ? ' › ' + esc(r.subcategory) : ''}</p>` : ''; return; }
@@ -1139,9 +1152,12 @@ function txForm(type, opts = {}) {
     if (!ca) { ca = makeAccount({ name: 'Espèces', type: 'especes', card: 'aucune', opening: '0', start: (val('date') || today()).slice(0, 8) + '01' }); state.accounts.push(ca); save(); toast('Compte « Espèces » créé (porte-monnaie)'); }
     const e = sf().elements; e.account.innerHTML = accOptions(ca.id); e.account.value = ca.id; drawPay(); };
   const orig = acts['pick-cat']; acts['pick-cat'] = b => { F.touchedCat = true; orig(b); };
-  const origSave = acts.save; acts.save = () => { const e = sf().elements, mk = e.mkrule?.checked, lbl = e.label.value, c = e.category.value, sc = e.subcategory.value, n0 = saveCount;
+  const origSave = acts.save; acts.save = () => { const e = sf().elements, mk = e.mkrule?.checked, lbl = e.label.value, c = e.category.value, sc = e.subcategory.value, n0 = saveCount, ms = e.mksame?.checked ? memes() : null;
     const rp = ruleProposal(lbl, parseAmount(e.amount.value) || 0);
-    origSave(); if (mk && saveCount !== n0 && c && c !== TODO_CAT && rp) { addRule(rp.match, c, sc, type, rp.amount); save(); toast('Règle créée : ' + ruleProposalText(rp) + ' → ' + c); } };
+    origSave();
+    if (ms && saveCount !== n0 && c && c !== TODO_CAT && (ms.tx.length || ms.sc.length)) { ms.tx.forEach(x => { x.category = c; x.subcategory = sc || ''; }); ms.sc.forEach(x => { x.category = c; x.subcategory = sc || ''; }); save(); render();
+      toast([ms.tx.length ? ms.tx.length + ' autre' + (ms.tx.length > 1 ? 's' : '') + ' opération' + (ms.tx.length > 1 ? 's' : '') : '', ms.sc.length ? (ms.sc.length > 1 ? ms.sc.length + ' échéances' : 'l’échéance') : ''].filter(Boolean).join(' et ') + ' aussi reclassée' + (ms.tx.length + ms.sc.length > 1 ? 's' : '') + ' en ' + c + (sc ? ' › ' + sc : '')); }
+    if (mk && saveCount !== n0 && c && c !== TODO_CAT && rp) { addRule(rp.match, c, sc, type, rp.amount); save(); toast('Règle créée : ' + ruleProposalText(rp) + ' → ' + c); } };
   sheet.onClose = () => { try { F.rec?.abort(); } catch {} onClose(); };
   drawCats(); drawPay(); drawSplits(); drawBuys();
   if (opts.autoDict) acts.dict();
