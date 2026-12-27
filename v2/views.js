@@ -481,8 +481,8 @@ function dueView() {
     const doneNet = done.reduce((x, t) => x + (t.treatment === 'transfer' ? (acc ? (t.type === 'income' ? t.amount : -t.amount) : 0) : t.type === 'income' ? t.amount : -t.amount), 0);
     const kv = (k, v, cls = '', bold = false) => `<div class="kv${bold ? ' tot' : ''}"><span>${k}</span><span class="num ${cls}">${v}</span></div>`;
     if (fl ? (dep || card || rev || trOut || trIn) : (rest.length || futCards.length)) h += `<div class="sec${m === cur ? ' sec-reste' : ''}">Total ${m === cur ? 'restant ce mois-ci' : 'du mois'}</div><div class="kvbox">`
-      + (dep ? kv(`Prélèvements et dépenses <span class="tiny">(${nDep})</span>`, '−' + money(dep), 'neg') : '')
-      + (card ? kv('Carte différée', '−' + money(card), 'neg') : '')
+      + (dep ? kv(`Prélèvements et dépenses <span class="tiny">(${nDep})${card ? ' · hors carte différée' : ''}</span>`, '−' + money(dep), 'neg') : '')
+      + (card ? kv(`Carte différée${fl && fl.cardFrom.size ? ` <span class="tiny">· achats de ${[...fl.cardFrom].sort().map(x => MONTHS[Number(x.slice(5)) - 1].toLowerCase()).join(' et ')}${fl.cardDebits.size ? ', prélevés le ' + [...fl.cardDebits].sort().map(x => dateFR(x).slice(0, 5)).join(', ') : ''}${fl.nCardSched ? ` · dont ${fl.nCardSched} échéance${fl.nCardSched > 1 ? 's' : ''} payée${fl.nCardSched > 1 ? 's' : ''} par carte (${money(fl.cardSched)})` : ''}</span>` : ''}`, '−' + money(card), 'neg') : '')
       + (rev ? kv(`Revenus <span class="tiny">(${nRev})</span>`, '+' + money(rev), 'pos') : '')
       + (trOut || trIn ? (acc ? (trOut ? kv('Virements vers mes comptes', '−' + money(trOut), 'neg') : '') + (trIn ? kv('Virements reçus de mes comptes', '+' + money(trIn), 'pos') : '') : kv('Virements entre mes comptes <span class="tiny">(sans effet sur le total)</span>', '⇄ ' + money(trOut))) : '')
       + kv('Total', (net > 0 ? '+' : '') + money(net), net < 0 ? 'neg' : 'pos', true)
