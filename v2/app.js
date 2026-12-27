@@ -523,7 +523,7 @@ function forecastAt(end, acc = '') {
    Ainsi : fin du mois précédent (ou solde d'aujourd'hui) + net = fin du mois prévue. Ne modifie aucune donnée. */
 function monthFlows(m, acc = '') {
   const cur = thisMonth(), hi = endOfMonth(m), lo = m === cur ? null : endOfMonth(addMonths(m, -1)), t0 = today();
-  const r = { dep: 0, nDep: 0, card: 0, rev: 0, nRev: 0, trOut: 0, trIn: 0, net: 0 };
+  const r = { dep: 0, nDep: 0, card: 0, rev: 0, nRev: 0, trOut: 0, trIn: 0, net: 0, cardFrom: new Set(), cardDebits: new Set(), nCardSched: 0, cardSched: 0 };
   const has = id => { const a = accountById(id); return a && a.opening != null && !a.archived && (!acc || id === acc); };
   const inWin = d => d <= hi && (lo === null || d > lo);
   for (let mm = cur; mm <= m; mm = addMonths(mm, 1)) {
@@ -534,7 +534,7 @@ function monthFlows(m, acc = '') {
       let cd = d.tx ? cashDate(d.tx) : d.date, isCard = !!d.tx && d.tx.payment === 'deferred';
       if (!d.tx && s && s.payment === 'card' && isDeferredAcc(a)) { cd = dueDateFor(a, d.date); isCard = true; }
       if (!inWin(cd)) continue;
-      if (isCard) r.card += d.type === 'income' ? -d.amount : d.amount;
+      if (isCard) { r.card += d.type === 'income' ? -d.amount : d.amount; r.cardFrom.add(d.date.slice(0, 7)); r.cardDebits.add(cd); if (!d.tx) { r.nCardSched++; r.cardSched += d.type === 'income' ? -d.amount : d.amount; } }
       else if (d.type === 'income') { r.rev += d.amount; r.nRev++; } else { r.dep += d.amount; r.nDep++; }
     }
     if (monthIndex(m) - monthIndex(mm) > 24) break;
@@ -547,7 +547,7 @@ function monthFlows(m, acc = '') {
       const d = cashDate(t); if (!(d >= a.start) || d <= low || d > hi) continue;
       const v = cashDelta(t); if (!v) continue;
       if (t.treatment === 'transfer') { if (v < 0) r.trOut -= v; else r.trIn += v; }
-      else if (t.payment === 'deferred') r.card -= v;
+      else if (t.payment === 'deferred') { r.card -= v; r.cardFrom.add(t.date.slice(0, 7)); r.cardDebits.add(d); }
       else if (v > 0) { r.rev += v; r.nRev++; } else { r.dep -= v; r.nDep++; }
     }
   }
