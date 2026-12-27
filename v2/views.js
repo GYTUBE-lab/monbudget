@@ -480,7 +480,7 @@ function dueView() {
     const startM = m > cur ? forecast(addMonths(m, -1), acc).total : null;
     const doneNet = done.reduce((x, t) => x + (t.treatment === 'transfer' ? (acc ? (t.type === 'income' ? t.amount : -t.amount) : 0) : t.type === 'income' ? t.amount : -t.amount), 0);
     const kv = (k, v, cls = '', bold = false) => `<div class="kv${bold ? ' tot' : ''}"><span>${k}</span><span class="num ${cls}">${v}</span></div>`;
-    if (fl ? (dep || card || rev || trOut || trIn) : (rest.length || futCards.length)) h += `<div class="sec">Total ${m === cur ? 'restant ce mois-ci' : 'du mois'}</div><div class="kvbox">`
+    if (fl ? (dep || card || rev || trOut || trIn) : (rest.length || futCards.length)) h += `<div class="sec${m === cur ? ' sec-reste' : ''}">Total ${m === cur ? 'restant ce mois-ci' : 'du mois'}</div><div class="kvbox">`
       + (dep ? kv(`Prélèvements et dépenses <span class="tiny">(${nDep})</span>`, '−' + money(dep), 'neg') : '')
       + (card ? kv('Carte différée', '−' + money(card), 'neg') : '')
       + (rev ? kv(`Revenus <span class="tiny">(${nRev})</span>`, '+' + money(rev), 'pos') : '')
