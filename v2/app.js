@@ -898,13 +898,14 @@ function parseTicketText(text) {
     const am = line.match(/(-?\d{1,4}[.,]\d{2})\s*(?:[A-Z]{1,2}|\*|\d{1,2})?[^\w€]{0,3}$/);              // montant en fin de ligne, code TVA éventuel après
     if (/total|a payer|net a payer/.test(n) && !/sous[ -]?total/.test(n)) { if (am) total = Math.abs(num(am[1])); done = true; continue; }
     if (!am) { pending = !TK_SKIP.test(n) && /[a-zA-Z]{3}/.test(line) ? line : ''; continue; } // libellé sur une ligne, quantité × prix sur la suivante
-    if (TK_SKIP.test(n)) { pending = ''; continue; }
+    const remise = /remise|reduc|promo|bon d|coupon|avantage|offre/.test(n) || /^-/.test(am[1]);
+    if (TK_SKIP.test(n) && !remise) { pending = ''; continue; }
     let label = line.slice(0, am.index).trim();
     label = label.replace(/^\d{1,2}(?:[.,]\d{1,2})?\s*%\s*/, '').replace(/^[A-D]\s+(?=\S{2})/, '');
     const q = label.match(/(?:^|\s)(\d{1,3}(?:[.,]\d{1,3})?)\s*[xX*]\s*(\d{1,4}[.,]\d{2})$/); let qty = 1;
     if (q) { qty = Math.round(parseFloat(q[1].replace(',', '.'))) || 1; label = label.slice(0, q.index).trim(); }
     label = label.replace(/\s+\d{1,3}(?:[.,]\d{1,3})?\s*[xX*]?$/, '').replace(/[.\s]+$/, '').trim();
-    if (!/[a-zA-Z]{2}/.test(label) && pending) label = pending;
+    if ((!/[a-zA-Z]{2}/.test(label) || /^\d+(?:[.,]\d+)?\s*(?:kg|g|l|cl)\b|^\d+(?:[.,]\d+)?\s*[xX*]\s*\d/i.test(label)) && pending) label = pending;   // « 1,200 kg x 2,49 €/kg » sous le nom de l'article
     pending = '';
     if (!label || !/[a-zA-Z]{2}/.test(label)) continue;
     let amount = num(am[1]);
@@ -951,7 +952,8 @@ async function ticketFromImage(file, onProgress) {
 }
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
 async function ticketFromPDF(file) {
-  const pdfjs = await import(PDFJS + 'pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
+  let pdfjs;   // la copie de pdf.js livrée avec l'appli (marche hors connexion), sinon celle en ligne
+  if (window.__chargerPdf) pdfjs = (await window.__chargerPdf()).pdfjs; else { pdfjs = await import(PDFJS + 'pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs'; }
   const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise; const lines = [];
   for (let i = 1; i <= Math.min(doc.numPages, 6); i++) {
     const tc = await (await doc.getPage(i)).getTextContent(), rows = [];
@@ -1071,7 +1073,8 @@ function analyseCSV(text, accId, opt = {}) {
     if (isNaN(v) || v === 0) { skipped++; continue; }
     const label = (cLabel >= 0 ? r[cLabel] : '').replace(/\s+/g, ' ').trim() || 'Opération importée';
     const type = v > 0 ? 'income' : 'expense', amount = Math.abs(v);
-    const dup = state.transactions.some(t => t.account === accId && t.date === date && t.amount === amount && t.type === type && (norm(t.label) === norm(label) || norm(t.bankLabel || '') === norm(label)));
+    const dup = state.transactions.some(t => t.account === accId && t.date === date && t.amount === amount && t.type === type && (norm(t.label) === norm(label) || norm(t.bankLabel || '') === norm(label)))
+      || state.transactions.some(t => t.fromTicket && !t.bankLabel && t.account === accId && t.amount === amount && t.type === type && Math.abs((new Date(t.date) - new Date(date)) / 864e5) <= 3);   // dépense créée depuis un ticket : déjà là
     const det = cDetails.map(i => (r[i] || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' · ');
     const g = guessCategory(label, type, amount) || (det ? guessCategory(label + ' ' + det, type, amount) : null);
     const bankCat = cCat >= 0 ? (r[cCat] || '').trim() : '';
