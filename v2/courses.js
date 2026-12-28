@@ -45,7 +45,7 @@ PAGES.courses = function () {
       <button class="btn full" data-cr="store-in" style="margin-top:10px">Commencer les courses</button></section>
       <p class="tiny" style="margin:4px 6px">Code-barres et prix sont lus sur l’appareil. Seul le code-barres d’un article inconnu est envoyé à Open Food Facts (base publique et gratuite) pour trouver son nom.</p></main>`;
   }
-  const modes = [['code', 'Code-barres'], ['etiq', 'Étiquette'], ['pave', 'Pavé']];
+  const modes = [['code', 'Code-barres'], ['etiq', 'Étiquette'], ['pave', 'Pavé'], ['ticket', 'Ticket']];
   return subTop((c.store.length > 9 ? '' : 'Courses · ') + esc(c.store), `<button class="chip" data-cr="change-store" type="button">Changer</button>`) + `<main>
     <section class="card" id="crTop"></section>
     <div class="seg light cr-seg" role="group" aria-label="Mode de lecture">${modes.map(([k, l]) => `<button type="button" data-cr="mode" data-v="${k}" aria-pressed="${ui.crMode === k}">${l}</button>`).join('')}</div>
@@ -68,6 +68,7 @@ function crDrawTop() {
 }
 function crDrawCam() {
   const el = $('#crCam'); if (!el) return; const m = ui.crMode;
+  if (m === 'ticket') { CR.pending = null; crDrawPend(); window.tkDraw?.(el); return; }
   if (m === 'pave') { el.innerHTML = ''; el.hidden = true; if (!CR.pending) crPendNew({}); return; }
   el.hidden = false;
   const fileIn = `<label class="btn sm ghost" style="cursor:pointer">${ic('phone', 16)} Prendre une photo<input type="file" accept="image/*" capture="environment" data-cr-file="${m}" class="visually-hidden"></label>`;
@@ -244,7 +245,7 @@ document.addEventListener('click', e => {
     case 'change-store': { if (c?.items.length && !confirm('Changer de magasin ? Les ' + crCount() + ' articles du panier sont gardés.')) break; const items = c?.items || []; state.cart = { store: '', items, at: Date.now() }; crCamOff(); save(); render(); break; }
     case 'mode': ui.crMode = b.dataset.v; CR.pending = ui.crMode === 'pave' ? CR.pending : (CR.pending && (CR.pending.name || CR.pending.price) ? CR.pending : null); CR.msg = '';
       document.querySelectorAll('[data-cr="mode"]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.v === ui.crMode)));
-      if (ui.crMode === 'pave') crCamOff(); crDrawCam(); crDrawPend(); break;
+      if (ui.crMode === 'pave' || ui.crMode === 'ticket') crCamOff(); crDrawCam(); crDrawPend(); break;
     case 'cam-on': crCamOn(); break;
     case 'cam-off': crCamOff(); crDrawCam(); break;
     case 'read-price': { const v = $('#crVideo'); const cv = v && crFrame(v, false); if (!cv) break; if (CR.pending) { CR.pending.name = $('#crName')?.value.trim() || CR.pending.name; CR.pending.price = parseAmount($('#crPrice')?.value || '') || CR.pending.price; } crReadPrice(cv, b); break; }
