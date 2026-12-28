@@ -887,7 +887,7 @@ function recordCount(accId, den, adjust) {
    Seuls les articles et montants sont gardés : fidélité, carte, codes et numéros sont ignorés. */
 const TK_SKIP = /total|a payer|net a payer|sous[ -]?total|tva|\bht\b|\bttc\b|carte|\bcb\b|visa|mastercard|especes|rendu|monnaie|paye|paiement|fidelit|cagnotte|solde|avantage carte|ticket|merci|\btel\b|telephone|siret|horaire|\blun\b|\bdim\b|caisse|magasin|n° |numero|transaction|autoris|client|qte x|montant|produit|article(s)? :|nb art|cumul|vous venez|obtenu/;
 function parseTicketText(text) {
-  const items = []; let total = 0, pending = '', done = false;
+  const items = []; let total = 0, pending = '', done = false, wantTotal = false;
   const num = v => Math.round(parseFloat(String(v).replace(',', '.')) * 100);
   for (const raw of String(text || '').split(/\r?\n/)) {
     if (done) break;                                                                      // après le total : paiement, fidélité, TVA… ignorés
@@ -895,17 +895,20 @@ function parseTicketText(text) {
     if (!line) continue;
     if (/^>>|^-{3,}|^={3,}/.test(line)) { pending = ''; continue; }                        // rayons « >> EPICERIE », séparateurs
     const n = norm(line);
-    const am = line.match(/(-?\d{1,4}[.,]\d{2})\s*(?:[A-Z]{1,2}|\*|\d{1,2})?[^\w€]{0,3}$/);              // montant en fin de ligne, code TVA éventuel après
-    if (/total|a payer|net a payer/.test(n) && !/sous[ -]?total/.test(n)) { if (am) total = Math.abs(num(am[1])); done = true; continue; }
+    if (/\b0\d(?:[ .]\d{2}){4}\b|\b0\d{9}\b/.test(line) && !/[a-z]{3}.*\d[.,]\d{2}\s*$/i.test(line.replace(/\b0\d(?:[ .]\d{2}){4}\b/, ''))) { pending = ''; continue; }   // numéro de téléphone (01.60.58.51.35)
+    const am = line.match(/(?<![\d.,])(-?\d{1,4}[.,]\d{2})\s*(?:[A-Z]{1,2}|\*|\d{1,2})?[^\w€]{0,3}$/);              // montant en fin de ligne, code TVA éventuel après
+    if (wantTotal && am && !/[a-z]{3}/i.test(line.slice(0, am.index))) { total = Math.abs(num(am[1])); done = true; continue; }   // montant du total sur la ligne suivante
+    if ((/total|a payer|net a payer|montant du\b|montant =/.test(n)) && !/sous[ -]?total|total (?:eligible|tva|vign|ht\b|remise|econom|des remises|fidel)|tot\.|total sur|montant (?:ht|tva)/.test(n)) { if (am) { total = Math.abs(num(am[1])); done = true; } else wantTotal = true; continue; }
+    wantTotal = false;
     if (!am) { pending = !TK_SKIP.test(n) && /[a-zA-Z]{3}/.test(line) ? line : ''; continue; } // libellé sur une ligne, quantité × prix sur la suivante
     const remise = /remise|reduc|promo|bon d|coupon|avantage|offre/.test(n) || /^-/.test(am[1]);
     if (TK_SKIP.test(n) && !remise) { pending = ''; continue; }
     let label = line.slice(0, am.index).trim();
-    label = label.replace(/^\d{1,2}(?:[.,]\d{1,2})?\s*%\s*/, '').replace(/^[A-D]\s+(?=\S{2})/, '');
+    label = label.replace(/^\d{1,2}(?:[.,]\d{1,2})?\s*%\s*/, '').replace(/^[A-D]\s+(?=\S{2})/, '').replace(/^V\d\s+/, '').replace(/^\*+\s*/, '');
     const q = label.match(/(?:^|\s)(\d{1,3}(?:[.,]\d{1,3})?)\s*[xX*]\s*(\d{1,4}[.,]\d{2})$/); let qty = 1;
     if (q) { qty = Math.round(parseFloat(q[1].replace(',', '.'))) || 1; label = label.slice(0, q.index).trim(); }
     label = label.replace(/\s+\d{1,3}(?:[.,]\d{1,3})?\s*[xX*]?$/, '').replace(/[.\s]+$/, '').trim();
-    if ((!/[a-zA-Z]{2}/.test(label) || /^\d+(?:[.,]\d+)?\s*(?:kg|g|l|cl)\b|^\d+(?:[.,]\d+)?\s*[xX*]\s*\d/i.test(label)) && pending) label = pending;   // « 1,200 kg x 2,49 €/kg » sous le nom de l'article
+    if ((!/[a-zA-Z]{2}/.test(label) || /^\d+(?:[.,]\d+)?\s*(?:kg|g|l|cl)\b|^\d+(?:[.,]\d+)?\s*[xX*]\s*\d/i.test(label)) && pending) label = pending.replace(/^V\d\s+/, '').replace(/^\*+\s*/, '');   // « 1,200 kg x 2,49 €/kg » sous le nom de l'article
     pending = '';
     if (!label || !/[a-zA-Z]{2}/.test(label)) continue;
     let amount = num(am[1]);
