@@ -1347,12 +1347,16 @@ function cashMoveSheet(kind, accId, pre = {}) {
   <label class="f">${sale ? 'Prix' : 'Montant'}<input name="amount" inputmode="decimal" placeholder="0,00 €" style="font:700 24px Outfit,sans-serif;height:56px"></label>
   ${sale ? `<fieldset><legend>Encaissé</legend><div class="seg light"><button type="button" data-group="smode" data-v="cash" aria-pressed="true">En espèces</button><button type="button" data-group="smode" data-v="bank" aria-pressed="false">Virement, Wero, Lydia…</button></div></fieldset><label class="f" id="bankBox" style="display:none">Sur le compte<select name="bank">${accOptions(defaultAccountId())}</select></label><label class="f">Acheteur <span class="tiny" style="font-weight:500">· facultatif</span><input name="buyer" placeholder="Ex. M. Dupont, Leboncoin"></label>` : ''}
   <div class="grid2"><label class="f" id="caccBox">Caisse${cashAccPick(acc)}</label><label class="f">Catégorie<select name="category">${catOptions(sale ? saleCat : '', type)}</select></label></div>
-  <div id="renduBox" style="border:1px dashed var(--field);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px"><b>${out ? 'Je donne (touchez les billets et pièces)' : 'Reçu (touchez les billets et pièces)'}</b><div class="dens">${DENOMS.filter(d => d >= 10).map(d => denTile(d, 0, 'den-add')).join('')}</div><div id="renduOut"></div></div>`;
+  <div id="renduBox" style="border:1px dashed var(--field);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px"><b>${out ? 'J’ai donné' : 'J’ai reçu'}</b><div id="cashQuick"></div><details id="denMore"><summary class="tiny b" style="cursor:pointer;color:var(--teal)">Autre (billets et pièces un par un)</summary><div class="dens" style="margin-top:8px">${DENOMS.filter(d => d >= 10).map(d => denTile(d, 0, 'den-add')).join('')}</div></details><div id="renduOut"></div></div>`;
   const draw = () => {
     const e = sf().elements, cash = !sale || getPressed('smode') !== 'bank'; $('#renduBox').style.display = cash ? '' : 'none'; $('#caccBox').style.display = cash ? '' : 'none'; if ($('#bankBox')) $('#bankBox').style.display = cash ? 'none' : '';
     denRefresh(R.recv);
     const price = parseAmount(e.amount.value) || 0, got = denTotal(R.recv), den = cashContent(e.cacc.value), diff = got - price;
-    let h = got ? `<div class="head"><span>${out ? 'Donné' : 'Reçu'} : <b>${money(got)}</b></span>${denClearLinks()}</div>` : '<p class="tiny" style="margin:0">Facultatif : pour calculer la monnaie à rendre et suivre les billets de la caisse.</p>';
+    /* ① le montant, ② un toucher : somme exacte ou billet probable */
+    const sugg = price > 0 ? [...new Set([500, 1000, 2000, 5000, 10000].map(b => Math.ceil(price / b) * b).filter(v => v > price))].slice(0, 3) : [];
+    const qh = price > 0 ? `<div class="dens" style="gap:8px">${[[price, 'Somme exacte'], ...sugg.map(v => [v, v % 100 ? money(v) : v / 100 + ' €'])].map(([v, l]) => `<button type="button" class="btn sm ${got === v ? '' : 'ghost'}" data-act="cash-quick" data-v="${v}" aria-pressed="${got === v}">${l}${got === v ? ' ✓' : ''}</button>`).join('')}</div>` : `<p class="tiny" style="margin:0">① Saisissez d’abord le montant${out ? ' de l’achat' : ''} : l’appli propose ensuite les billets en un toucher et calcule la monnaie.</p>`;
+    if ($('#cashQuick').dataset.h !== qh) { $('#cashQuick').innerHTML = qh; $('#cashQuick').dataset.h = qh; } // pas de redessin inutile : le toucher n'est pas perdu
+    let h = got ? `<div class="head"><span>${out ? 'Donné' : 'Reçu'} : <b>${money(got)}</b></span>${denClearLinks()}</div>` + (price ? '' : `<p class="alert w" style="margin:0"><span>Saisissez d’abord le montant de l’achat pour calculer la monnaie à rendre.</span></p>`) : '<p class="tiny" style="margin:0">Facultatif : pour calculer la monnaie à rendre et suivre les billets de la caisse.</p>';
     if (got && price) {
       if (diff < 0) h += `<p class="alert" style="margin:0"><span>Il manque <b>${money(-diff)}</b>.</span></p>`;
       else if (diff === 0) h += `<p class="tiny b" style="margin:0">Compte juste : rien à rendre.</p>`;
@@ -1366,6 +1370,7 @@ function cashMoveSheet(kind, accId, pre = {}) {
     'den-add': b => { R.recv[b.dataset.v] = (R.recv[b.dataset.v] || 0) + 1; draw(); },
     'den-sub': b => { const v = b.dataset.v; if (R.recv[v] > 1) R.recv[v]--; else delete R.recv[v]; draw(); },
     'den-clear': b => { denClear(R.recv, b.dataset.k); draw(); },
+    'cash-quick': b => { const v = Number(b.dataset.v); for (const k in R.recv) delete R.recv[k]; Object.assign(R.recv, changeFor(v, null).pieces); draw(); },
     'ctk-paste': () => { const box = $('#ctkPaste'); box.innerHTML = box.innerHTML ? '' : `<textarea name="ctkText" rows="5" class="ex-txt" placeholder="Collez le texte du ticket (avec le TOTAL)"></textarea><button type="button" class="btn sm" data-act="ctk-read" style="margin-top:6px">Lire ce texte</button>`; },
     'ctk-read': () => cashTicket(sf().elements.ctkText?.value || '', 'du texte'),
     save: () => { try {
