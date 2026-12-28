@@ -954,7 +954,7 @@ async function ticketFromImage(file, onProgress) {
   } finally { await w.terminate(); }
 }
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
-async function ticketFromPDF(file) {
+async function ticketFromPDF(file, onProgress) {
   let pdfjs;   // la copie de pdf.js livrée avec l'appli (marche hors connexion), sinon celle en ligne
   if (window.__chargerPdf) pdfjs = (await window.__chargerPdf()).pdfjs; else { pdfjs = await import(PDFJS + 'pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs'; }
   const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise; const lines = [];
@@ -962,6 +962,18 @@ async function ticketFromPDF(file) {
     const tc = await (await doc.getPage(i)).getTextContent(), rows = [];
     for (const it of tc.items) { if (!it.str || !it.str.trim()) continue; const y = it.transform[5], x = it.transform[4]; let r = rows.find(r => Math.abs(r.y - y) < 3); if (!r) rows.push(r = { y, parts: [] }); r.parts.push({ x, s: it.str }); }
     rows.sort((a, b) => b.y - a.y).forEach(r => lines.push(r.parts.sort((a, b) => a.x - b.x).map(p => p.s.trim()).join('  ')));
+  }
+  /* PDF sans texte (ticket scanné, ou PDF masqué, enregistré en images) : chaque page est dessinée puis lue comme une photo */
+  if (!lines.join('').replace(/\s/g, '').length) {
+    const out = [];
+    for (let i = 1; i <= Math.min(doc.numPages, 3); i++) {
+      const page = await doc.getPage(i), v1 = page.getViewport({ scale: 1 }), sc = Math.min(1400 / v1.width, Math.sqrt(9e6 / (v1.width * v1.height)) * 1.0), vp = page.getViewport({ scale: sc });
+      const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      const blob = await new Promise(ok => cv.toBlob(ok, 'image/png'));
+      out.push(await ticketFromImage(blob, onProgress));
+    }
+    return out.join('\n');
   }
   return lines.join('\n');
 }

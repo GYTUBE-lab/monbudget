@@ -1125,7 +1125,7 @@ function txForm(type, opts = {}) {
   sheet.changes = {
     'pick-cat-sel': el => { if (!el.value) return; F.touchedCat = true; sf().elements.category.value = el.value; sf().elements.subcategory.value = ''; drawCats(); },
     'tk-img': el => { const f = el.files?.[0]; el.value = ''; if (f) tkRun(p => ticketFromImage(f, p), 'de l’image'); },
-    'tk-pdf': el => { const f = el.files?.[0]; el.value = ''; if (f) tkRun(() => ticketFromPDF(f), 'du PDF'); },
+    'tk-pdf': el => { const f = el.files?.[0]; el.value = ''; if (f) tkRun(p => ticketFromPDF(f, p), 'du PDF'); },
     'due-sel': el => { F.due = el.value; },
     'split-cat': el => { F.splits[Number(el.dataset.i)].category = el.value; },
     'tk-cat': el => { F.buys[Number(el.dataset.i)].tk[Number(el.dataset.j)].category = el.value; },
