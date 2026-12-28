@@ -799,7 +799,7 @@ function txForm(type, opts = {}) {
   const xferInner = () => isEdit && t.treatment !== 'transfer' && t.treatment !== 'settlement' && !t.recurringId && activeAccounts().length > 1 ? `<div class="kvbox" style="padding:12px 14px;margin-top:4px"><div class="b" style="margin-bottom:6px">⇄ C’est un virement entre mes comptes ?</div><div style="display:flex;gap:8px"><select name="xferAcc" class="in" style="flex:1" aria-label="L’autre compte">${activeAccounts().filter(a => a.id !== t.account).map(a => `<option value="${esc(a.id)}">${type === 'income' ? 'Depuis ' : 'Vers '}${esc(a.name)}</option>`).join('')}</select><button type="button" class="btn ghost" style="flex:0 0 auto" data-act="to-transfer">Oui</button></div><div class="tiny" style="margin-top:6px">Elle ne comptera plus en ${type === 'income' ? 'revenu' : 'dépense'}, et l’autre compte sera mis à jour.</div></div>` : '';
   const showDraft = !isEdit && !opts.draft && txDraft && txDraft.type === type;
   const body = `${showDraft ? `<div class="alert w" style="align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:160px">Saisie non enregistrée${txDraft.label ? ' « ' + esc(txDraft.label) + ' »' : ''}${txDraft.amount ? ' · ' + esc(txDraft.amount) + ' €' : ''}${txDraft.buys?.length ? ' · ' + txDraft.buys.length + ' achats' : ''}</span><button type="button" class="btn small" data-act="draft-resume">Reprendre</button><button type="button" class="link" data-act="draft-drop">Effacer</button></div>` : ''}${srcSched ? `<div class="alert w" style="align-items:center"><span style="flex:1">Issue de l’échéance <b>« ${esc(srcSched.label)} »</b>${srcSched.note ? ' · ' + esc(srcSched.note) : ''} (${esc(daysLabel(srcSched))})</span><button type="button" class="btn sm ghost" data-act="open-sched">${ic('edit', 16)} Modifier l’échéance</button></div>` : ''}${isEdit ? '' : `<div class="seg light" role="group" aria-label="Type" style="margin:0 auto;width:240px"><button type="button" data-act="switch-type" data-v="expense" aria-pressed="${type === 'expense'}">Dépense</button><button type="button" data-act="switch-type" data-v="income" aria-pressed="${type === 'income'}">Revenu</button></div><div id="dictBox" style="display:flex;flex-direction:column;gap:6px"><button type="button" class="btn ghost" data-act="dict" id="dictBtn">${ic('mic', 18)} Dicter l’opération</button><div id="dictOut" class="tiny" style="text-align:center">${opts.dictText ? '« ' + esc(opts.dictText) + ' » · vérifiez puis enregistrez' : 'Ex. « 64 euros 30 Intermarché carte », « pension 2100 euros hier »'}</div></div>`}
-  <label style="display:flex;flex-direction:column;align-items:center"><span class="label">${stp(1)}Montant</span><input name="amount" class="amount-in ${type === 'income' ? 'inc' : ''}" inputmode="decimal" autocomplete="off" placeholder="0,00 €" value="${t ? amountInput(t.amount) : opts.amount ? amountInput(opts.amount) : ''}"></label>
+  <label style="display:flex;flex-direction:column;align-items:center"><span class="label">${stp(1)}Montant</span><input name="amount" class="amount-in ${type === 'income' ? 'inc' : ''}" inputmode="decimal" autocomplete="off" placeholder="0,00 €" value="${t ? amountInput(t.amount) : opts.amount ? amountInput(opts.amount) : ''}"></label><div id="dupBox"></div>
   <label class="f">${type === 'income' ? '<span class="lt">' + stp(2) + 'De qui / quoi ?</span>' : '<span class="lt">' + stp(2) + 'Enseigne <span class="tiny" style="font-weight:500">&nbsp;· où / à qui ?</span></span>'}<input name="label" autocomplete="off" value="${esc(t?.label || opts.label || '')}" placeholder="${type === 'income' ? 'Ex. Réservation M. …, salaire, remboursement…' : 'Ex. TotalEnergies, Carrefour, pharmacie…'}"></label><div id="lblSug" class="pills" style="margin-top:-6px"></div>
   <input type="hidden" name="category" value="${esc(cat)}"><input type="hidden" name="subcategory" value="${esc(t?.subcategory || opts.subcategory || '')}">
   <fieldset><legend>${stp(3)}Catégorie <span id="guessNote" class="tiny" style="font-weight:500;color:var(--pos)"></span></legend><div id="catBox"></div><div id="ruleBox"></div><div id="sameBox"></div></fieldset>
@@ -1102,6 +1102,8 @@ function txForm(type, opts = {}) {
     sf().dataset.dirty = '1'; }
   const drawStoreLearn = () => { const box = $('#storeLearn'); if (!box) return; const e = sf().elements, st = (e.store?.value || '').trim(), w = storeLearnWord(e.label.value, e.note.value), cur = storeGuess({ label: e.label.value, note: e.note.value });
     const on = !!(st && w && norm(cur) !== norm(st)); box.style.display = on ? '' : 'none'; if (on) { $('#slw').textContent = w; $('#sln').textContent = st; } else e.storeLearn.checked = false; };
+  { const drawDup = () => { const b = $('#dupBox'); if (b) b.innerHTML = dupHint(type, parseAmount(val('amount')) || 0, val('date'), val('account') || acc, t?.id); };
+    sf().addEventListener('input', drawDup); sf().addEventListener('change', drawDup); setTimeout(drawDup, 0); }
   sheet.inputs = {
     store: () => drawStoreLearn(),
     note: () => drawStoreLearn(),
@@ -1335,6 +1337,15 @@ const denTile = (d, n, act) => `<span class="den-w"><button type="button" class=
 const denRefresh = R => sf().querySelectorAll('.dens [data-act=den-add]').forEach(x => { const n = R[x.dataset.v] || 0; x.innerHTML = denLabel(Number(x.dataset.v)).replace(' €', '') + (n ? `<b>×${n}</b>` : ''); const m = x.parentElement.querySelector('.den-minus'); if (m) m.hidden = !n; });
 const denClearLinks = () => `<span class="tiny">Effacer : <button type="button" class="link" data-act="den-clear" data-k="bill">billets</button> · <button type="button" class="link" data-act="den-clear" data-k="coin">pièces</button> · <button type="button" class="link" data-act="den-clear">tout</button></span>`;
 const denClear = (R, k) => { for (const d of Object.keys(R)) if (!k || (k === 'bill' ? Number(d) >= 500 : Number(d) < 500)) delete R[d]; };
+/* Doublon possible : même type, même montant, même compte, à 3 jours près (avertissement seulement) */
+function dupHint(type, amount, date, account, exceptId) {
+  if (!amount || !date || !account) return '';
+  const j = x => Math.abs((new Date(x) - new Date(date)) / 864e5);
+  const d = state.transactions.filter(t => t.id !== exceptId && t.type === type && t.amount === amount && t.account === account && !isPlanned(t) && t.treatment !== 'transfer' && j(t.date) <= 3).sort((a, b) => j(a.date) - j(b.date));
+  if (!d.length) return '';
+  const t = d[0], nom = type === 'income' ? 'Un revenu' : 'Une dépense';
+  return `<p class="alert w" style="margin:6px 0 0;display:block">⚠ ${nom} de <b>${money(amount)}</b> existe déjà le <b>${dateFR(t.date).slice(0, 5)}</b> (${esc(t.label)}${t.payment ? ', ' + esc(payLabel(t.payment)) : ''})${d.length > 1 ? ' et ' + (d.length - 1) + ' autre' + (d.length > 2 ? 's' : '') : ''}. Doublon ? Vous pouvez quand même enregistrer s’il s’agit d’un autre achat.</p>`;
+}
 /* Entrée, sortie ou vente, avec rendu de monnaie évolué */
 function cashMoveSheet(kind, accId, pre = {}) {
   if (!cashAccounts().length) return cashCreate();
@@ -1346,6 +1357,7 @@ function cashMoveSheet(kind, accId, pre = {}) {
   const body = tkBar + `${sale ? `<label class="f">Objet vendu<input name="label" placeholder="Ex. Vélo enfant, table basse"></label>` : `<label class="f">${out ? 'Pour quoi ?' : 'De quoi ?'}<input name="label" placeholder="${out ? 'Ex. Boulangerie, marché' : 'Ex. Remboursement, ménage bungalow'}"></label>`}
   <label class="f">${sale ? 'Prix' : 'Montant'}<input name="amount" inputmode="decimal" placeholder="0,00 €" style="font:700 24px Outfit,sans-serif;height:56px"></label>
   ${sale ? `<fieldset><legend>Encaissé</legend><div class="seg light"><button type="button" data-group="smode" data-v="cash" aria-pressed="true">En espèces</button><button type="button" data-group="smode" data-v="bank" aria-pressed="false">Virement, Wero, Lydia…</button></div></fieldset><label class="f" id="bankBox" style="display:none">Sur le compte<select name="bank">${accOptions(defaultAccountId())}</select></label><label class="f">Acheteur <span class="tiny" style="font-weight:500">· facultatif</span><input name="buyer" placeholder="Ex. M. Dupont, Leboncoin"></label>` : ''}
+  <div id="cashDup"></div>
   <div class="grid2"><label class="f" id="caccBox">Caisse${cashAccPick(acc)}</label><label class="f">Catégorie<select name="category">${catOptions(sale ? saleCat : '', type)}</select></label></div>
   <div id="renduBox" style="border:1px dashed var(--field);border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px"><b>${out ? 'Je donne (touchez les billets et pièces)' : 'Reçu (touchez les billets et pièces)'}</b><div class="dens">${DENOMS.filter(d => d >= 10).map(d => denTile(d, 0, 'den-add')).join('')}</div><div id="renduOut"></div></div>`;
   const draw = () => {
@@ -1361,6 +1373,7 @@ function cashMoveSheet(kind, accId, pre = {}) {
         if (tip) h += `<p class="alert" style="margin:0"><span>Astuce : demandez <b>${money(tip.extra)}</b> de plus (${money(got + tip.extra)} reçus) → vous rendez ${tip.give >= 500 ? 'un seul billet' : 'une seule pièce'} de ${denLabel(tip.give)}.</span></p>`; }
     }
     $('#renduOut').innerHTML = h;
+    const dbx = $('#cashDup'); if (dbx) dbx.innerHTML = cash ? dupHint(type, price, R.date && R.date <= today() ? R.date : today(), e.cacc.value) : '';
   };
   openSheet(sale ? 'Vente' : out ? 'Sortie d’espèces' : 'Entrée d’espèces', body, `<button class="btn full" data-act="save">${sale ? 'Valider la vente' : 'Enregistrer'}</button>`, {
     'den-add': b => { R.recv[b.dataset.v] = (R.recv[b.dataset.v] || 0) + 1; draw(); },
