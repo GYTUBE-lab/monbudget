@@ -23,9 +23,11 @@ function tkEntete(text) {
     if (m && MOIS[m[2]]) { date = `${m[3]}-${pad(MOIS[m[2]])}-${pad(m[1])}`; break; }
   }
   const connues = [...new Set([...(state.stores || []).map(s => s.name), ...CR_STORES])];
-  const tete = lignes.slice(0, 8).join(' '), n = norm(tete);
-  let store = connues.find(s => n.includes(norm(s))) || '';
-  if (!store) { const l = lignes.slice(0, 5).find(l => /[a-zA-Z]{3}/.test(l) && !/\d{2}[\/.]\d{2}|tel|siret|bienvenue|ticket|www|http/i.test(l)); store = l ? l.replace(/\s+/g, ' ').slice(0, 40) : ''; }
+  const tout = norm(lignes.join(' '));   // l'enseigne peut n'être écrite qu'en bas (« VOTRE INTERMARCHE ») ou dans l'adresse web
+  const pos = s => { const k = norm(s).replace(/[^a-z0-9]+/g, ' ').trim(), m = tout.replace(/[^a-z0-9]+/g, ' ').match(new RegExp('\\b' + k.replace(/ /g, ' ?') + '\\b')); return m ? m.index : -1; };
+  let store = connues.map(s => [s, pos(s)]).filter(x => x[1] >= 0).sort((a, b) => a[1] - b[1])[0]?.[0] || '';
+  if (!store && /\bmarket\b/.test(tout)) store = 'Carrefour Market';
+  if (!store) { const l = lignes.slice(0, 5).find(l => /[a-zA-Z]{3}/.test(l) && !/\d{2}[\/.]\d{2}|tel|siret|bienvenue|ticket|www|http/i.test(l)); store = l ? l.replace(/^(?:s\.?a\.?s\.?|sarl|sa)\s+/i, '').replace(/\s+/g, ' ').slice(0, 40) : ''; }
   return { date, store };
 }
 
