@@ -93,12 +93,13 @@ async function tkFichiers(files) {
     TK.busy = `Lecture du ticket ${i + 1} sur ${files.length}…`; redraw();
     try {
       const pdf = /pdf/i.test(f.type) || /\.pdf$/i.test(f.name);
-      const txt = pdf ? await ticketFromPDF(f) : await ticketFromImage(f, p => { TK.busy = `Lecture de la photo ${i + 1} sur ${files.length}… ${p} %`; redraw(); });
+      const prog = p => { TK.busy = `Lecture ${pdf ? 'du ticket (image)' : 'de la photo'} ${i + 1} sur ${files.length}… ${p} %`; redraw(); };
+      const txt = pdf ? await ticketFromPDF(f, prog) : await ticketFromImage(f, prog);
       lus.push(tkLire(txt, f.name));
     } catch (err) { lus.push({ id: uid(), nom: f.name, store: '', date: '', total: 0, sum: 0, lignes: [], garder: false, err: err.message }); }
   }
   TK.busy = ''; TK.vue = null; TK.lots = lus.filter(l => l.lignes.length || files.length > 1);
-  if (!TK.lots.length) TK.msg = 'Aucun article reconnu. Essayez le PDF de l’enseigne, une photo plus nette, ou collez le texte.';
+  if (!TK.lots.length) TK.msg = 'Aucun article reconnu. Essayez le PDF d’origine de l’enseigne (pas une copie masquée), une photo plus nette, ou collez le texte.';
   redraw();
 }
 
