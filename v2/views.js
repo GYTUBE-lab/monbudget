@@ -856,6 +856,8 @@ function txForm(type, opts = {}) {
     if (p === 'cash' && a && a.type !== 'especes') { // les espèces ne passent pas par la banque
       const ca = activeAccounts().find(x => x.type === 'especes');
       $('#payInfo').innerHTML = `<div class="alert w" style="flex-wrap:wrap"><span style="flex:1;min-width:200px">Des espèces ne ${type === 'income' ? 'vont' : 'sortent'} pas ${type === 'income' ? 'sur' : 'de'} <b>${esc(a.name)}</b>. ${ca ? 'Choisissez le compte <b>' + esc(ca.name) + '</b> (porte-monnaie)' : 'Créez un compte « Espèces » (porte-monnaie)'}, ou <b>${type === 'income' ? 'Virement' : 'Prélèvement / virement'}</b> si l’argent est passé par la banque.</span><button type="button" class="btn small" data-act="use-cash">${ca ? 'Utiliser ' + esc(ca.name) : 'Créer « Espèces »'}</button></div>`;
+    } else if (type === 'expense' && p === 'cash' && a?.type === 'especes' && !isEdit) {
+      $('#payInfo').innerHTML = `<div class="alert" style="flex-wrap:wrap">${ic('coins', 20)}<span style="flex:1;min-width:200px">Payé en espèces : notez <b>les billets donnés et la monnaie rendue</b>, le contenu du porte-monnaie restera juste.</span><button type="button" class="btn small" data-act="cash-rendu">Billets donnés, rendu…</button></div>`;
     } else $('#payInfo').innerHTML = type === 'expense' && p === 'card' && isDeferredAcc(a) ? (() => { const d0 = val('date') || date, def = dueDateFor(a, d0), opts = [-1, 0, 1].map(k => clampDay(addMonths(def.slice(0, 7), k), a.debitDay || 10)); if (!opts.includes(F.due)) F.due = opts.includes(t?.dueDate) ? t.dueDate : def;
         return `<div class="alert" style="flex-wrap:wrap">${ic('card', 20)}<span style="flex:1;min-width:200px">Carte différée de <b>${esc(a.name)}</b> : débitée avec les autres achats du mois. Déjà débité ? Choisissez « Carte immédiate ».</span><label class="f" style="flex-basis:100%;margin:6px 0 0">Date de débit<select name="dueSel" data-change="due-sel">${opts.map(o => `<option value="${o}" ${o === F.due ? 'selected' : ''}>${dateFR(o)}${o === def ? ' (habituelle)' : ''}</option>`).join('')}</select></label></div>`; })() : type === 'expense' && p === 'cardNow' ? `<div class="alert">${ic('card', 20)}<span>Débité le jour même (${dateFR(val('date') || date).slice(0, 5)}) sur <b>${esc(a?.name || '')}</b>. À utiliser aussi pour un débit global de carte déjà passé dont les achats ne sont pas saisis.</span></div>` : '';
     sf().querySelectorAll('[data-act=qdate]').forEach(b => { const x = new Date(); x.setDate(x.getDate() - Number(b.dataset.d)); const d = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); b.setAttribute('aria-pressed', String(val('date') === d)); });
@@ -1152,6 +1154,10 @@ function txForm(type, opts = {}) {
     if (getPressed('pay') === 'cash') { if (cur?.type !== 'especes') { const ca = cashAcc(); e.account.innerHTML = accOptions(ca.id); e.account.value = ca.id; } }
     else if (cur?.type === 'especes') { const b = bankAcc(); if (b) e.account.value = b; }
     drawPay(); };
+  acts['cash-rendu'] = () => { const e = sf().elements, a = accountById(val('account'));
+    const pre = { label: e.label.value.trim(), amount: parseAmount(val('amount')) || 0, category: val('category'), subcategory: val('subcategory'), date: val('date') || today(), store: e.store?.value.trim() || opts.store || '',
+      note: e.note?.value || opts.note || '', splits: e.split?.checked && F.splits?.length ? F.splits.map(l => ({ ...l })) : null, onSaved: opts.onSaved };
+    closeSheet(); cashMoveSheet('out', a?.id, pre); };
   acts['use-cash'] = () => { let ca = activeAccounts().find(x => x.type === 'especes');
     if (!ca) { ca = makeAccount({ name: 'Espèces', type: 'especes', card: 'aucune', opening: '0', start: (val('date') || today()).slice(0, 8) + '01' }); state.accounts.push(ca); save(); toast('Compte « Espèces » créé (porte-monnaie)'); }
     const e = sf().elements; e.account.innerHTML = accOptions(ca.id); e.account.value = ca.id; drawPay(); };
@@ -1330,13 +1336,14 @@ const denRefresh = R => sf().querySelectorAll('.dens [data-act=den-add]').forEac
 const denClearLinks = () => `<span class="tiny">Effacer : <button type="button" class="link" data-act="den-clear" data-k="bill">billets</button> · <button type="button" class="link" data-act="den-clear" data-k="coin">pièces</button> · <button type="button" class="link" data-act="den-clear">tout</button></span>`;
 const denClear = (R, k) => { for (const d of Object.keys(R)) if (!k || (k === 'bill' ? Number(d) >= 500 : Number(d) < 500)) delete R[d]; };
 /* Entrée, sortie ou vente, avec rendu de monnaie évolué */
-function cashMoveSheet(kind, accId) {
+function cashMoveSheet(kind, accId, pre = {}) {
   if (!cashAccounts().length) return cashCreate();
   const acc = accId && accountById(accId)?.type === 'especes' ? accId : (ui.cashAcc && accountById(ui.cashAcc)?.type === 'especes' ? ui.cashAcc : cashAccounts()[0].id);
   const sale = kind === 'sale', out = kind === 'out', type = out ? 'expense' : 'income';
   const saleCat = catByName('Ventes diverses') ? 'Ventes diverses' : '', saleSub = saleCat && (catByName(saleCat).subs || []).find(x => /occasion/i.test(x)) || '';
-  const R = { recv: {} };
-  const body = `${sale ? `<label class="f">Objet vendu<input name="label" placeholder="Ex. Vélo enfant, table basse"></label>` : `<label class="f">${out ? 'Pour quoi ?' : 'De quoi ?'}<input name="label" placeholder="${out ? 'Ex. Boulangerie, marché' : 'Ex. Remboursement, ménage bungalow'}"></label>`}
+  const R = { recv: {}, splits: pre.splits || null, date: pre.date || '', store: pre.store || '', tk: '' };
+  const tkBar = out ? `<div class="tk-read" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"><span class="tiny b" style="flex-basis:100%">Remplir depuis le ticket (lu sur l’appareil) :</span><label class="btn sm ghost" style="cursor:pointer">📷 Capture ou photo<input type="file" accept="image/*" data-cash-tk="img" class="visually-hidden"></label><label class="btn sm ghost" style="cursor:pointer">PDF du ticket<input type="file" accept="application/pdf,.pdf" data-cash-tk="pdf" class="visually-hidden"></label><button type="button" class="btn sm ghost" data-act="ctk-paste">Coller le texte</button><div id="ctkPaste" style="flex-basis:100%"></div><div id="ctkMsg" class="tiny" style="flex-basis:100%"></div></div>` : '';
+  const body = tkBar + `${sale ? `<label class="f">Objet vendu<input name="label" placeholder="Ex. Vélo enfant, table basse"></label>` : `<label class="f">${out ? 'Pour quoi ?' : 'De quoi ?'}<input name="label" placeholder="${out ? 'Ex. Boulangerie, marché' : 'Ex. Remboursement, ménage bungalow'}"></label>`}
   <label class="f">${sale ? 'Prix' : 'Montant'}<input name="amount" inputmode="decimal" placeholder="0,00 €" style="font:700 24px Outfit,sans-serif;height:56px"></label>
   ${sale ? `<fieldset><legend>Encaissé</legend><div class="seg light"><button type="button" data-group="smode" data-v="cash" aria-pressed="true">En espèces</button><button type="button" data-group="smode" data-v="bank" aria-pressed="false">Virement, Wero, Lydia…</button></div></fieldset><label class="f" id="bankBox" style="display:none">Sur le compte<select name="bank">${accOptions(defaultAccountId())}</select></label><label class="f">Acheteur <span class="tiny" style="font-weight:500">· facultatif</span><input name="buyer" placeholder="Ex. M. Dupont, Leboncoin"></label>` : ''}
   <div class="grid2"><label class="f" id="caccBox">Caisse${cashAccPick(acc)}</label><label class="f">Catégorie<select name="category">${catOptions(sale ? saleCat : '', type)}</select></label></div>
@@ -1359,20 +1366,43 @@ function cashMoveSheet(kind, accId) {
     'den-add': b => { R.recv[b.dataset.v] = (R.recv[b.dataset.v] || 0) + 1; draw(); },
     'den-sub': b => { const v = b.dataset.v; if (R.recv[v] > 1) R.recv[v]--; else delete R.recv[v]; draw(); },
     'den-clear': b => { denClear(R.recv, b.dataset.k); draw(); },
+    'ctk-paste': () => { const box = $('#ctkPaste'); box.innerHTML = box.innerHTML ? '' : `<textarea name="ctkText" rows="5" class="ex-txt" placeholder="Collez le texte du ticket (avec le TOTAL)"></textarea><button type="button" class="btn sm" data-act="ctk-read" style="margin-top:6px">Lire ce texte</button>`; },
+    'ctk-read': () => cashTicket(sf().elements.ctkText?.value || '', 'du texte'),
     save: () => { try {
       const e = sf().elements, amount = parseAmount(e.amount.value), cash = !sale || getPressed('smode') !== 'bank';
       if (!amount || amount <= 0) throw Error('Indiquez le montant.');
       const label = e.label.value.trim() || (sale ? 'Vente' : out ? 'Dépense en espèces' : 'Entrée d’espèces');
       const account = cash ? e.cacc.value : e.bank.value, cat = e.category.value || (sale ? saleCat : '') || TODO_CAT;
-      const t = buildTx({ type, account, date: today(), amount, label: sale ? 'Vente · ' + label : label, category: cat, subcategory: sale && cat === saleCat ? saleSub : '', payment: cash ? 'cash' : 'transfer', note: sale && e.buyer.value.trim() ? 'Acheteur : ' + e.buyer.value.trim() : '' });
-      state.transactions.push(t);
+      const d = R.date && validDate(R.date) && R.date <= today() ? R.date : today();
+      const t = buildTx({ type, account, date: d, amount, label: sale ? 'Vente · ' + label : label, category: cat, subcategory: sale && cat === saleCat ? saleSub : (pre.category === cat ? pre.subcategory || '' : ''), payment: cash ? 'cash' : 'transfer', note: sale && e.buyer.value.trim() ? 'Acheteur : ' + e.buyer.value.trim() : (pre.note || '') });
+      if (R.splits?.length && R.splits.reduce((x, l) => x + (l.amount || 0), 0) === amount) t.splits = R.splits.map(l => ({ label: l.label, category: l.category, subcategory: l.subcategory || '', amount: l.amount }));
+      if (R.store) t.store = R.store;
+      state.transactions.push(t); if (pre.onSaved) { try { pre.onSaved(t); } catch { } }
       const got = denTotal(R.recv);
       if (cash && got && got >= amount) { const c = changeFor(got - amount, out ? null : cashContent(account)); if (out) moveCash(account, c.pieces, R.recv); else moveCash(account, R.recv, c.pieces); }
       save(); closeSheet(); render(); toast((sale ? 'Vente enregistrée · +' : out ? 'Sortie · −' : 'Entrée · +') + money(amount) + (cash ? ' en espèces' : ''));
     } catch (err) { alert(err.message); } }
   });
+  /* Ticket lu (capture, photo, PDF ou texte) : enseigne, total, catégorie principale et lignes détaillées */
+  async function cashTicket(src, what) {
+    const msg = t => { const m = $('#ctkMsg'); if (m) m.innerHTML = t; };
+    try { msg('Lecture ' + what + '…');
+      const txt = typeof src === 'string' ? src : /pdf/i.test(src.type) || /\.pdf$/i.test(src.name) ? await ticketFromPDF(src, p => msg('Lecture du ticket… ' + p + ' %')) : await ticketFromImage(src, p => msg('Lecture de l’image… ' + p + ' %'));
+      const l = window.__tickets.tkLire(txt, ''); if (!l.lignes.length) { msg('<b>Aucun article reconnu.</b> Essayez le PDF d’origine, une image plus nette, ou collez le texte.'); return; }
+      const e = sf().elements, parts = l.lignes.map(x => ({ label: x.label + (x.qty > 1 ? ' ×' + x.qty : ''), category: x.category, subcategory: '', amount: x.amount })), par = {};
+      parts.forEach(x => par[x.category] = (par[x.category] || 0) + x.amount);
+      if (!e.label.value.trim()) e.label.value = l.store || ''; e.amount.value = amountInput(l.total); const cat = Object.entries(par).sort((a, b) => b[1] - a[1])[0]?.[0]; if (cat) e.category.value = cat;
+      R.splits = parts; R.date = l.date; R.store = l.store; const ok = l.sum === l.total;
+      msg(`${ok ? '✓' : '!'} ${esc(l.store || 'Ticket')} · ${l.date ? dateFR(l.date) : ''} · ${parts.length} ligne${parts.length > 1 ? 's' : ''} · total ${money(l.total)}${ok ? ' (somme juste)' : ' · <b>écart ' + money(Math.abs(l.total - l.sum)) + ' : lignes non gardées</b>'}`);
+      if (!ok) R.splits = null; draw();
+    } catch (err) { msg('Lecture impossible : ' + esc(err.message || String(err))); }
+  }
+  window.__cashTicket = cashTicket;
+  if (pre.label) sf().elements.label.value = pre.label; if (pre.amount) sf().elements.amount.value = amountInput(pre.amount); if (pre.category && sf().elements.category) sf().elements.category.value = pre.category;
+  if (pre.splits?.length) { const m = $('#ctkMsg'); if (m) m.textContent = pre.splits.length + ' lignes détaillées reprises de la saisie.'; }
   sheet.inputs = { amount: draw }; sheet.changes = { any: draw }; sheet.afterPress = draw; draw();
 }
+document.addEventListener('change', e => { const el = e.target; if (!el.matches?.('[data-cash-tk]')) return; const f = el.files?.[0]; el.value = ''; if (f && window.__cashTicket) window.__cashTicket(f, el.dataset.cashTk === 'pdf' ? 'du PDF' : 'de l’image'); });
 function atmSheet(accId) {
   if (!cashAccounts().length) return cashCreate();
   const ca = accId && accountById(accId)?.type === 'especes' ? accId : cashAccounts()[0].id, R = {}; let atmAuto = false;

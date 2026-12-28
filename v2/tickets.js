@@ -27,14 +27,15 @@ function tkEntete(text) {
   const pos = s => { const k = norm(s).replace(/[^a-z0-9]+/g, ' ').trim(), m = tout.replace(/[^a-z0-9]+/g, ' ').match(new RegExp('\\b' + k.replace(/ /g, ' ?') + '\\b')); return m ? m.index : -1; };
   let store = connues.map(s => [s, pos(s)]).filter(x => x[1] >= 0).sort((a, b) => a[1] - b[1])[0]?.[0] || '';
   if (!store && /\bmarket\b/.test(tout)) store = 'Carrefour Market';
+  const sure = !!store;
   if (!store) { const l = lignes.slice(0, 5).find(l => /[a-zA-Z]{3}/.test(l) && !/\d{2}[\/.]\d{2}|tel|siret|bienvenue|ticket|www|http/i.test(l)); store = l ? l.replace(/^(?:s\.?a\.?s\.?|sarl|sa)\s+/i, '').replace(/\s+/g, ' ').slice(0, 40) : ''; }
-  return { date, store };
+  return { date, store, sure };
 }
 
 /* Un ticket lu : lignes, total, contrôle, opération déjà sur le compte */
 function tkLire(text, nom) {
   const r = parseTicketText(text), h = tkEntete(text), fb = catByName('Alimentation') ? 'Alimentation' : 'Autres';
-  const store = h.store || (crCart()?.store || ''), date = h.date || today(), total = r.total || r.sum;
+  const store = h.sure ? h.store : (crCart()?.store || h.store || ''), date = h.date || today(), total = r.total || r.sum;
   const lignes = r.items.map(i => ({ label: i.label, qty: i.qty || 1, amount: i.amount, category: ticketCategory(i.label, fb), garder: true }));
   const cle = norm(store) + '|' + date + '|' + total;
   const deja = state.transactions.find(t => t.ticketKey === cle && t.splits?.length) || state.transactions.find(t => t.type === 'expense' && t.amount === total && t.splits?.length && jours(t.date, date) <= 3);   // déjà détaillée (même montant, à 3 jours près)
