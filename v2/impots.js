@@ -198,10 +198,10 @@ function etapes(d) {
 PAGES.impots = function () {
   autoConfig(saved()); suivreOperations();
   const d = cur(), st = etapes(d), done = st.filter(x => x.done).length, next = st.find(x => !x.done) || st[3];
-  const prov = !C.PARAMS[an()];
+  const { provisoire: prov, reglesDe } = C.anneeParams(an());
   return top('Mes impôts') + `<main class="imp">${banner()}
     ${yearSelect()}
-    ${prov ? `<p class="imp-note warn">Les règles des revenus ${an()} ne sont pas encore publiées : l’estimation utilise celles des revenus 2025, à revérifier au printemps.</p>` : ''}
+    ${prov ? `<p class="imp-note warn">Les règles des revenus ${an()} ne sont pas encore publiées : l’estimation utilise celles des revenus ${reglesDe}, à revérifier au printemps.</p>` : ''}
     <section class="card"><div class="head"><b>${done} étape${done > 1 ? 's' : ''} sur 4 terminée${done > 1 ? 's' : ''}</b><span class="tiny">Déclaration en avril–mai</span></div><div class="imp-bar"><i style="width:${done * 25}%"></i></div></section>
     <div class="imp-steps">${st.map(x => `<button type="button" class="imp-step ${x.done ? 'done' : x === next ? 'now' : ''}" data-act="page" data-page="${x.id}"><span class="imp-num">${x.done ? svg('check', 16, '#fff') : x.n}</span><span class="grow"><b>${x.t}</b><span>${esc(x.s)}</span></span><span class="imp-st">${x.done ? 'Fait' : x === next ? 'À faire' : 'Ensuite'}</span></button>`).join('')}</div>
     <button class="btn full" data-act="page" data-page="${next.id}">Continuer : ${next.t}</button>
@@ -568,7 +568,12 @@ const entreeDe = d => {
   const s = d.situations || {}, red = { ...(d.reductions || {}) }, ch = { ...(d.charges || {}) }, rev = { ...(d.revenus || {}) };
   DEP_LISTE.forEach(([k, , , [bloc, ...champs]]) => { if (!s[k]) champs.forEach(c => { delete (bloc === 'charges' ? ch : red)[c]; }); });
   Object.entries(REVENUS_SIT).forEach(([k, champs]) => { if (!s[k]) champs.forEach(c => { delete rev[c]; }); });
-  return { foyer: d.foyer, revenus: rev, charges: ch, reductions: red, pas: d.pas };
+  /* Exception d'un an (loi de finances 2027, art. 7) : foyer déjà retraité et moins de 61 € d'impôt sur les revenus de l'année d'avant,
+     d'après l'avis enregistré. Un avis d'une autre année ne compte pas. */
+  const av = d.avisPrecedent || {}, connu = av.impot !== undefined && av.impot !== '' && (!av.an || Number(av.an) === an() - 1);
+  const retraiteAvant = !av.revenus || C.num(av.revenus.pensions1AS) + C.num(av.revenus.pensions1BS) > 0;
+  const exceptionPensions = connu && C.num(av.impot) < 61 && retraiteAvant;
+  return { foyer: d.foyer, revenus: rev, charges: ch, reductions: red, pas: d.pas, exceptionPensions };
 };
 function depensesSheet() {
   const d = cur(), s = d.situations || {}, enfants = C.num(d.foyer?.enfants) > 0;
@@ -604,7 +609,7 @@ PAGES.impcalc = function () {
   const e0 = E, plusDons = C.calculer({ ...e0, reductions: { ...e0.reductions, dons7UF: C.num(e0.reductions.dons7UF) + 200 } }, an());
   const lvl = { erreur: 'Erreur', attention: 'À vérifier', conseil: 'Piste', info: 'Info' };
   return top('Estimer mon impôt', 'impots') + `<main class="imp">${banner()}${noteNaissance(d)}
-    ${resultCard(r, `${proj ? `Estimation sur toute l’année ${an()} (montants jusqu’à fin ${MOIS[projMois(d) - 1]})` : `Revenus ${an()}`}${r.provisoire ? ' · règles 2025 provisoires' : ''} · ${String(r.parts).replace('.', ',')} part${r.parts > 1 ? 's' : ''}`)}
+    ${resultCard(r, `${proj ? `Estimation sur toute l’année ${an()} (montants jusqu’à fin ${MOIS[projMois(d) - 1]})` : `Revenus ${an()}`}${r.provisoire ? ' · règles ' + r.reglesDe + ' provisoires' : r.statut ? ' · ' + r.statut : ''} · ${String(r.parts).replace('.', ',')} part${r.parts > 1 ? 's' : ''}`)}
     ${d.avisPrecedent?.impot ? `<p class="tiny" style="margin:6px 4px">Avis de l’an dernier : ${eur(d.avisPrecedent.impot)} d’impôt · ${g('rfr', 'revenu fiscal de référence')} ${eur(d.avisPrecedent.rfr)}</p>` : ''}
     ${!ui.impDemo && !ui.impSim ? `<div class="imp-row2"><button class="btn ghost" data-imp-act="sim-on">Faire une simulation</button><button class="btn ghost" data-imp-act="prefill">Reprendre mes opérations</button></div>` : ''}
     <div class="sec">Mes montants de l’année</div><section class="card imp-form">

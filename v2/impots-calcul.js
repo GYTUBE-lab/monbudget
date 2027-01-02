@@ -33,11 +33,34 @@ const PARAMS = Object.freeze({
     scolarite: Object.freeze({ college: 61, lycee: 153, superieur: 183 }), // par enfant
     per: Object.freeze({ plancher: 4637 }),                                // plafond minimum des versements 2025 (10 % du PASS 2024)
     recouvrement: Object.freeze({ seuil: 61, seuilApresCredit: 12 })
+  }),
+  /* Revenus 2026 : loi de finances 2027, n° 2026-1330 du 30 décembre 2026 (Journal officiel du 31 décembre 2026).
+     Officiel : barème, quotient familial et décote (art. 2), fin de la réduction pour frais de scolarité (art. 3),
+     abattement des retraites limité à 1 000 € par foyer, avec une exception d'un an (art. 7).
+     Estimé, car la loi ne donne pas ces montants (champ « estimes ») : ceux qui suivent la 1re tranche du barème (× 11 855 / 11 600).
+     Arrondis de l'article 157 bis du CGI pour les personnes âgées : euro supérieur (abattements), dizaine d'euros supérieure (plafonds de revenus).
+     Le reste est repris de 2025. */
+  2026: Object.freeze({
+    verifie: false,
+    statut: 'loi de finances 2027 publiée, quelques seuils estimés',
+    libelle: 'Revenus 2026 (déclaration 2027)',
+    bareme: Object.freeze([[11855, 0], [30230, 0.11], [86438, 0.30], [185919, 0.41], [Infinity, 0.45]]),
+    qf: Object.freeze({ demiPart: 1847, caseL: 1103, parentIsole2DemiParts: 4356, complementInvalide: 1841 }),
+    decote: Object.freeze({ seul: 915, couple: 1513, taux: 0.4525 }),
+    pensions10: Object.freeze({ min: 464, max: 1000, exception: Object.freeze({ min: 454, max: 4439 }) }),   // exception : règles des revenus 2025, minimum compris
+    salaires10: Object.freeze({ min: 520, max: 14875 }),
+    agees: Object.freeze({ seuil1: 18060, montant1: 2885, seuil2: 29060, montant2: 1443 }),
+    estimes: Object.freeze({ pensionsMin: true, salaires10: true, agees: true }),
+    scolarite: Object.freeze({ college: 0, lycee: 0, superieur: 0, supprimee: true }),
+    per: Object.freeze({ plancher: 4710 })                                 // 10 % du PASS 2025 (47 100 €)
   })
 });
-/* En attendant la loi de finances 2027, les revenus 2026 sont estimés avec les règles 2025. */
-/* an : l'année des revenus demandée (pour les âges et les années citées) ; p : ses règles, ou celles de 2025 en attendant (provisoire) */
-const anneeParams = an => PARAMS[an] ? { an: Number(an), p: PARAMS[an], provisoire: false } : { an: Number(an) > 2000 ? Number(an) : 2025, p: PARAMS[2025], provisoire: true };
+/* Une année ne reprend de l'année d'avant que ce qu'elle ne redéfinit pas (taux, régimes micro, réductions…). */
+const ANNEES = Object.keys(PARAMS).map(Number).sort((x, y) => x - y);
+const COMPLET = {}; ANNEES.forEach((y, i) => { COMPLET[y] = Object.freeze({ ...(i ? COMPLET[ANNEES[i - 1]] : {}), ...PARAMS[y] }); });
+/* Année sans règles connues : celles de la dernière année connue, en attendant (provisoire). */
+/* an : l'année des revenus demandée (pour les âges et les années citées) ; p : ses règles, ou celles de reglesDe en attendant (provisoire) */
+const anneeParams = an => { const y = Number(an); if (COMPLET[y]) return { an: y, p: COMPLET[y], provisoire: false }; const der = ANNEES.filter(x => x <= y).pop() || ANNEES[0]; return { an: y > 2000 ? y : der, p: COMPLET[der], provisoire: true, reglesDe: der }; };
 
 /* ---------- Entrées sûres : vide = 0, virgule ou point, jamais NaN ---------- */
 function num(v) {
@@ -87,8 +110,9 @@ function partsDuFoyer(f) {
 
 /* ---------- Calcul complet ---------- */
 function calculer(entree, annee) {
-  const { an, p, provisoire } = anneeParams(annee);
+  const { an, p, provisoire, reglesDe } = anneeParams(annee);
   const f = entree.foyer || {}, r = entree.revenus || {}, c = entree.charges || {}, d = entree.reductions || {}, s = entree.pas || {};
+  const est = p.estimes || {};                   // montants estimés, à signaler
   const L = [];                                  // lignes du détail, dans l'ordre
   const alertes = [];                            // vérification & audit
   const add = (cle, libelle, montant, extra = {}) => { L.push({ cle, libelle, montant: extra.brut ? montant : Math.round(montant), ...extra }); return montant; };
@@ -107,15 +131,20 @@ function calculer(entree, annee) {
     if (frais[i] > 0 && frais[i] < forfait) alertes.push({ niveau: 'conseil', texte: `Déclarant ${i + 1} : les frais réels (${frais[i]} €) sont inférieurs à la déduction de 10 % (${Math.round(forfait)} €). Mieux vaut ne pas les déclarer.` });
     salNet += v - Math.min(ded, v);
   });
-  if (salNet) add('salaires', 'Salaires, CESU et chômage, après déduction de 10 % (ou frais réels)', salNet);
+  if (salNet) add('salaires', 'Salaires, CESU et chômage, après déduction de 10 % (ou frais réels)', salNet, est.salaires10 ? { note: `déduction : minimum ${p.salaires10.min} €, maximum ${p.salaires10.max.toLocaleString('fr-FR')} € (estimés)` } : {});
   const pens = [euro(r.pensions1AS), euro(r.pensions1BS)];
   const totPens = pens[0] + pens[1];
   let abatPens = 0;
   if (totPens) {
-    const parPersonne = pens.map(v => (v ? Math.min(Math.max(v * 0.10, p.pensions10.min), v) : 0));
-    abatPens = Math.min(parPersonne[0] + parPersonne[1], p.pensions10.max);
+    /* L'exception ne vaut que pour l'année qui la définit (2026), pas pour une année suivante calculée en attendant ses propres règles. */
+    const ancien = provisoire ? null : p.pensions10.exception, exc = !!(ancien && entree.exceptionPensions), regle = exc ? ancien : p.pensions10, fr = v => v.toLocaleString('fr-FR');
+    const parPersonne = pens.map(v => (v ? Math.min(Math.max(v * 0.10, regle.min), v) : 0)), avantPlafond = parPersonne[0] + parPersonne[1];
+    abatPens = Math.min(avantPlafond, regle.max);
     add('pensions', 'Pensions et retraites (1AS, 1BS)', totPens);
-    add('abatPensions', '− abattement de 10 %', -abatPens, { note: `minimum ${p.pensions10.min} € par personne, maximum ${p.pensions10.max} € par foyer` });
+    add('abatPensions', '− abattement de 10 %', -abatPens, { note: `minimum ${regle.min} € par personne${est.pensionsMin && !exc ? ' (estimé)' : ''}, maximum ${ancien ? fr(regle.max) : regle.max} € par foyer` + (exc ? ' (exception d’un an)' : ancien ? ` (nouveau plafond, au lieu de ${fr(ancien.max)} €)` : '') });
+    if (ancien && avantPlafond > p.pensions10.max) alertes.push(exc
+      ? { niveau: 'attention', texte: `Retraites : l’ancien plafond de ${fr(ancien.max)} € est gardé cette année, car votre avis indique moins de ${p.recouvrement.seuil} € d’impôt sur les revenus ${an - 1}. Il faut aussi avoir touché une retraite en ${an - 1}. Si des crédits d’impôt (aide à domicile…) ont fait baisser ce montant, cette exception est à vérifier auprès des impôts.` }
+      : { niveau: 'info', texte: `Nouveau plafond de l’abattement sur les retraites : ${fr(p.pensions10.max)} € par foyer au lieu de ${fr(ancien.max)} €. Un foyer déjà retraité en ${an - 1}, avec moins de ${p.recouvrement.seuil} € d’impôt sur ses revenus ${an - 1}, garde l’ancien plafond pour cette année : importez l’avis d’impôt dans « Mes documents » pour en tenir compte.` });
   }
 
   /* 2. Revenus de capitaux mobiliers */
@@ -205,7 +234,7 @@ function calculer(entree, annee) {
     abatAges = Math.min(unit * nbAges, rng);
     const raison = (age, inv, qui) => age >= 65 ? `${qui}65 ans ou plus` : inv ? `${qui}carte d’invalidité` : '';
     const raisons = [raison(ageD1, yes(f.caseP), P.couple ? 'vous : ' : ''), P.couple ? raison(ageD2, yes(f.caseF), 'conjoint : ') : ''].filter(Boolean).join(' ; ');
-    if (abatAges) add('abatAges', `− abattement personnes âgées ou invalides (${raisons})`, -abatAges);
+    if (abatAges) add('abatAges', `− abattement personnes âgées ou invalides (${raisons})`, -abatAges, est.agees ? { note: 'montants et seuils estimés pour cette année' } : {});
     const marge = (rng <= p.agees.seuil1 ? p.agees.seuil1 : p.agees.seuil2) - rng;
     if (unit && marge >= 0 && marge < 1000) alertes.push({ niveau: 'conseil', texte: `Le revenu net global est à ${marge} € du seuil de l'abattement personnes âgées : une petite hausse de revenus le réduirait.` });
   }
@@ -264,6 +293,7 @@ function calculer(entree, annee) {
   if (eh) red.push(['ehpad', 'hébergement en établissement (25 %)', eh]);
   const nbCol = pos(Math.floor(num(d.scolCollege7EA))), nbLyc = pos(Math.floor(num(d.scolLycee7EC))), nbSup = pos(Math.floor(num(d.scolSup7EF)));
   const scol = nbCol * p.scolarite.college + nbLyc * p.scolarite.lycee + nbSup * p.scolarite.superieur;
+  if (p.scolarite.supprimee && nbCol + nbLyc + nbSup) alertes.push({ niveau: 'info', texte: 'Enfants au collège, au lycée ou dans le supérieur : la loi de finances 2027 supprime cette réduction d’impôt. Elle compte pour 0 € ; les impôts doivent encore confirmer que c’est bien dès cette déclaration.' });
   if (scol) red.push(['scolarite', `enfants au collège, au lycée ou dans le supérieur (${nbCol + nbLyc + nbSup} enfant${nbCol + nbLyc + nbSup > 1 ? 's' : ''})`, scol]);
   if (nbCol + nbLyc + nbSup > Math.max(0, Math.floor(num(f.enfants)))) alertes.push({ niveau: 'attention', texte: 'Plus d’enfants scolarisés que d’enfants à charge : vérifiez le nombre d’enfants dans le profil.' });
   red.forEach(x => { x[2] = arr(x[2]); });
@@ -347,7 +377,7 @@ function calculer(entree, annee) {
   }
 
   return {
-    annee: an, provisoire, params: p, parts: P.parts, couple: P.couple,
+    annee: an, provisoire, reglesDe, params: p, statut: p.verifie === false ? p.statut : '', parts: P.parts, couple: P.couple,
     rbg, rng, imposable, impotBrutBareme: arr(impTout), impotNet, pfu, ps, total, solde, soldeTexte,
     tmi, tauxMoyen, recettesMeuble: recettes, plafondMeuble: regime ? regime.plafond : null,
     lignes: L, alertes, comparaisonRCM
