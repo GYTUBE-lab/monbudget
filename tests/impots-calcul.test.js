@@ -19,7 +19,7 @@ show('Maquette + case W + meublé non classé 11 840 €', r2); eq('parts W', r2
 /* 3. Exemple Guadeloupe du nouveau simulateur : 13 400 € de recettes, classé et non classé */
 const g = c => I.calculer({ foyer: { situation: 'celibataire', naissance: 1958, residence: 'dom30' }, revenus: { meuble: { classe: c, airbnb: 8400, booking: 3100, direct: 1900 } } }, 2026);
 const gN = g(false), gC = g(true); show('Guadeloupe, meublé non classé (règles 2025 provisoires pour 2026)', gN); show('Guadeloupe, meublé classé', gC);
-eq('provisoire 2026', gN.provisoire, true); eq('PS non classé', gN.ps, Math.round(13400 * 0.7 * 0.186)); eq('PS classé', gC.ps, Math.round(13400 * 0.5 * 0.186));
+eq('2026 : règles de la loi de finances 2027', gN.provisoire, false); eq('2027 : provisoire (règles 2026)', I.calculer({ revenus: { pensions1AS: 20000 } }, 2027).provisoire, true); eq('PS non classé', gN.ps, Math.round(13400 * 0.7 * 0.186)); eq('PS classé', gC.ps, Math.round(13400 * 0.5 * 0.186));
 
 /* 4. Contrôles indépendants du barème et du quotient familial */
 eq('barème 30 000 € 1 part', Math.round(I.impotBareme(30000, 1, I.PARAMS[2025])), 2104);
@@ -77,5 +77,29 @@ const ts = I.calculer({ foyer: { situation: 'celibataire', naissance: 1975 }, re
 eq('recettes sans la taxe du direct', ts.recettesMeuble, 9000); eq('note taxe', /Taxe de séjour comprise/.test(ts.lignes.find(l => l.cle === 'meuble').note), true);
 eq('case 5NH sans la taxe', I.cases({ revenus: { meuble: { classe: false, airbnb: 5000, direct: 4200, taxeDirect: 200 } } }).find(c => c.case === '5NH').valeur, 9000);
 eq('taxe plus grande que le direct', I.calculer({ revenus: { meuble: { direct: 100, taxeDirect: 500 } } }, 2025).recettesMeuble, 0);
+
+/* Revenus 2026 : loi n° 2026-1330 du 30/12/2026 (barème et décote, retraites plafonnées à 1 000 € par foyer, exception d'un an, scolarité) */
+const r26 = (pens, extra = {}) => I.calculer({ foyer: { situation: 'celibataire', naissance: 1952, residence: 'hexagone' }, revenus: { pensions1AS: pens }, ...extra }, 2026);
+const a26 = r26(25000), ab = r => r.lignes.find(l => l.cle === 'abatPensions')?.montant;
+show('Revenus 2026 : retraite 25 000 €', a26);
+eq('2026 : abattement plafonné à 1 000 €', ab(a26), -1000); eq('2026 : 1re tranche', I.PARAMS[2026].bareme[0][0], 11855); eq('2026 : statut affiché', /publiée/.test(a26.statut) && /estimés/.test(a26.statut), true);
+eq('2026 : petite pension, 10 % sous le plafond', ab(r26(8000)), -800); eq('2026 : minimum par personne', ab(r26(3000)), -464);
+eq('2026 : exception d’un an (ancien plafond)', ab(r26(25000, { exceptionPensions: true })), -2500); eq('2026 : exception plafonnée à 4 439 €', ab(r26(60000, { exceptionPensions: true })), -4439);
+eq('2025 : inchangé', ab(I.calculer({ revenus: { pensions1AS: 25000 } }, 2025)), -2500); eq('2025 : exception sans effet', ab(I.calculer({ revenus: { pensions1AS: 60000 }, exceptionPensions: true }, 2025)), -4439);
+eq('2026 : reprend les taux 2025', I.calculer({ revenus: { meuble: { classe: false, direct: 10000 } } }, 2026).ps, Math.round(10000 * 0.7 * 0.186));
+
+eq('2026 : exception, minimum de 2025', ab(r26(3000, { exceptionPensions: true })), -454);
+eq('2026 : barème 35 000 € (exemple service-public 3 452,25 €)', I.impotBareme(35000, 1, I.PARAMS[2026]).toFixed(2), '3452.25');
+eq('2026 : décote officielle', [I.PARAMS[2026].decote.seul, I.PARAMS[2026].decote.couple].join(), '915,1513');
+/* Seuils estimés : 2025 × 11 855 / 11 600 ; les mêmes arrondis redonnent 2025 à partir de 2024 (11 497 → 11 600) */
+const ind = (v, a, b, pas) => pas ? Math.ceil(v * b / a / pas) * pas : Math.round(v * b / a), ages = x => [x.seuil1, x.montant1, x.seuil2, x.montant2].join();
+eq('arrondis : 2024 → 2025', [ind(17510, 11497, 11600, 10), ind(2796, 11497, 11600, 1), ind(28170, 11497, 11600, 10), ind(1398, 11497, 11600, 1)].join(), ages(I.PARAMS[2025].agees));
+eq('personnes âgées 2026', ages(I.PARAMS[2026].agees), [ind(17670, 11600, 11855, 10), ind(2822, 11600, 11855, 1), ind(28430, 11600, 11855, 10), ind(1411, 11600, 11855, 1)].join());
+eq('déductions de 10 % 2026', [464, 520, 14875].join(), [ind(454, 11600, 11855), ind(509, 11600, 11855), ind(14555, 11600, 11855)].join());
+eq('2026 : « estimé » affiché', /estimés/.test(r26(12000).lignes.find(l => l.cle === 'abatAges').note) && /\(estimé\)/.test(r26(12000).lignes.find(l => l.cle === 'abatPensions').note), true);
+eq('2027 : 1 000 €, sans exception', ab(I.calculer({ revenus: { pensions1AS: 25000 }, exceptionPensions: true }, 2027)), -1000);
+const sc = y => I.calculer({ foyer: { situation: 'celibataire', enfants: 1 }, revenus: { salaires1AJ: 40000 }, reductions: { scolLycee7EC: 1 } }, y);
+eq('scolarité : 153 € en 2025', sc(2025).lignes.some(l => /lycée/.test(l.libelle)), true); eq('scolarité : supprimée en 2026', sc(2026).lignes.some(l => /lycée/.test(l.libelle)), false);
+eq('scolarité : expliquée en 2026', sc(2026).alertes.some(a => /supprime cette réduction/.test(a.texte)), true);
 
 console.log(`\n${ok} vérifications réussies, ${ko} en échec.`); process.exit(ko ? 1 : 0);
