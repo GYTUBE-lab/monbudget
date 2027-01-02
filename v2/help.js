@@ -33,7 +33,8 @@ const HELP = {
   ops: { t: 'Les opérations', d: 'La liste de tout ce qui est entré et sorti.', steps: [
     'Touchez une ligne pour la voir ou la modifier.',
     'La barre de recherche trouve un nom, une catégorie ou un montant (ex. 24).',
-    'Les boutons « Dépenses », « Revenus », « Prévues »… trient la liste.'],
+    'Les boutons « Dépenses », « Revenus », « Prévues »… trient la liste.',
+    '« Carte différée » montre les achats débités plus tard ; « Hors carte différée », toutes les autres dépenses. Le total s’affiche en haut.'],
     tips: ['Le bouton ✓ en haut sert à comparer avec votre relevé de banque.', 'Le nom d’une ligne = l’enseigne. La petite étiquette colorée dit comment c’est payé (Carte différée, Prélèvement, 4X · PayPal…).', '« ✨ Noms à harmoniser » : l’appli propose de remplacer « CARTE », « TOTAL »… par l’enseigne. Vous validez ligne par ligne ; montants et dates ne bougent pas.'], see: ['point', 'import'] },
   point: { t: 'Comparer avec le relevé de la banque', d: 'Pour vérifier que vos notes et la banque disent la même chose.', steps: [
     'Dans « Opérations », touchez le bouton ✓ en haut.',
